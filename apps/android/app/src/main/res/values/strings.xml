@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_desc">Allows FocusTick to detect distracting apps, YouTube Shorts, Instagram/Facebook Reels, browser URLs, and enforce Strict Mode anti-tamper protection.</string>
+    <string name="device_admin_desc">Prevents uninstalling FocusTick while Strict Mode is active.</string>
+</resources>

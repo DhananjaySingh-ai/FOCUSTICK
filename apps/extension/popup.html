@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>FocusTick Quick Add</title>
+    <style>
+      body {
+        width: 320px;
+        margin: 0;
+        padding: 14px;
+        background: #0b1020;
+        color: #eef2ff;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #27345a;
+        background: #121931;
+        color: #eef2ff;
+      }
+      button {
+        margin-top: 8px;
+        width: 100%;
+        padding: 8px;
+        border-radius: 8px;
+        border: none;
+        background: #6366f1;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      ul {
+        padding-left: 18px;
+        font-size: 0.85rem;
+      }
+      .status {
+        font-size: 0.78rem;
+        color: #94a3b8;
+        margin-top: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <strong>FocusTick Quick Capture</strong>
+    <form id="taskForm" style="margin-top: 8px;">
+      <input id="taskInput" placeholder="e.g. Read paper tomorrow 4pm !high" />
+      <button type="submit">Add to FocusTick</button>
+    </form>
+    <div id="status" class="status"></div>
+    <hr style="border-color: #27345a; margin: 12px 0;" />
+    <strong style="font-size: 0.85rem;">Active Tasks</strong>
+    <ul id="taskList"></ul>
+    <script src="popup.js"></script>
+  </body>
+</html>
