@@ -3,25 +3,64 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "main": "dist-electron/main.js",
+  "description": "FocusTick — Unified Task Manager, Calendar, Habit Tracker & Distraction Blocker",
+  "author": "DhananjaySingh-ai",
+  "main": "dist-electron/main.mjs",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
+    "build:electron": "tsc -p tsconfig.electron.json --noEmit && esbuild electron/main.ts --bundle --platform=node --format=esm --external:electron --outfile=dist-electron/main.mjs && esbuild electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/preload.js",
+    "build": "tsc -p tsconfig.json && npm run build:electron && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "electron:start": "npm run build && electron ."
+    "electron:start": "npm run build && electron .",
+    "pack:win": "npm run build && electron-builder --win --x64"
   },
-  "dependencies": {
+  "build": {
+    "appId": "com.focustick.desktop",
+    "productName": "FocusTick",
+    "electronVersion": "34.5.8",
+    "npmRebuild": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "FocusTick-${version}-${arch}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "FocusTick-${version}-${arch}-Portable.${ext}"
+    }
+  },
+  "dependencies": {},
+  "devDependencies": {
     "@focustick/core": "*",
     "@focustick/server": "*",
-    "lucide-react": "^0.468.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
-  },
-  "devDependencies": {
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^34.0.0",
+    "electron": "34.5.8",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.25.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"
   }
