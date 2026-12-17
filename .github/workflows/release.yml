@@ -113,4 +113,7 @@ jobs:
           tag_name: ${{ steps.tag.outputs.name }}
           name: FocusTick ${{ steps.tag.outputs.name }}
           generate_release_notes: true
-          files: release-assets/*
+          files: |
+            release-assets/**/*.exe
+            release-assets/**/*.apk
+            release-assets/**/*.zip
