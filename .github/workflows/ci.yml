@@ -85,4 +85,12 @@ jobs:
 
       - name: Compile Android debug APK & run Lint
         working-directory: apps/android
-        run: gradle lintDebug assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          if ! gradle lintDebug assembleDebug --no-daemon > /tmp/android-build.log 2>&1; then
+            tail -n 80 /tmp/android-build.log
+            ERR_LINE=$(grep -E "^e:|Error:|FAILURE:" /tmp/android-build.log | head -n 10 | tr '\n' ' ')
+            echo "::error::Android build failed: ${ERR_LINE:-see log}"
+            exit 1
+          fi
+          cat /tmp/android-build.log

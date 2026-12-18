@@ -1,5 +1,6 @@
 package com.focustick.app.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,10 +8,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.focustick.app.FocusTickApp
 import com.focustick.app.R
 import com.focustick.app.ui.MainActivity
@@ -156,7 +159,7 @@ class PomodoroService : Service() {
                 app?.container?.focusRepository?.finishSession(sessionId, completed)
             }
         }
-        if (completed) {
+        if (completed && canPostNotifications()) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val doneNotif = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
@@ -170,6 +173,12 @@ class PomodoroService : Service() {
         stopSelf()
     }
 
+    private fun canPostNotifications(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     private fun startForegroundWithNotification(remainingSeconds: Int, paused: Boolean) {
         val notif = buildNotification(remainingSeconds, paused)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -180,6 +189,7 @@ class PomodoroService : Service() {
     }
 
     private fun updateNotification(remainingSeconds: Int, paused: Boolean) {
+        if (!canPostNotifications()) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification(remainingSeconds, paused))
     }
