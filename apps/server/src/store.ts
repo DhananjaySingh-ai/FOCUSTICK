@@ -956,6 +956,8 @@ export class FocusTickStore {
       preventUninstall: input.preventUninstall ?? this.state.strictMode.preventUninstall,
     };
     this.persist();
+    // NOTE: challengeCode is intentional typing friction displayed by the desktop UI
+    // (not a cryptographic secret). It is returned on enable/snapshot and redacted on unlock errors.
     return this.state.strictMode;
   }
 
