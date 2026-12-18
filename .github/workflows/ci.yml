@@ -35,20 +35,22 @@ jobs:
         continue-on-error: true
         run: npm audit --audit-level=high
 
-      - name: Lint / Syntax checks (extension JS & strict TS checks)
+      - name: Validate browser extension JS syntax
         shell: pwsh
         run: |
           node --check apps/extension/background.js
           node --check apps/extension/content.js
           node --check apps/extension/popup.js
           node --check apps/extension/blocked.js
-          npm run typecheck
 
       - name: Build all TypeScript packages
         run: |
           npm run build --workspace=packages/core
           npm run build --workspace=apps/server
           npm run build --workspace=apps/desktop
+
+      - name: Typecheck all TypeScript packages
+        run: npm run typecheck
 
       - name: Run unit, integration & security regression tests
         run: npm test
