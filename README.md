@@ -19,3 +19,19 @@ npm install
 npm run test
 npm run dev:desktop
 ```
+
+## Android Sync (Loopback-Only by Default)
+
+For security, the FocusTick server binds strictly to `127.0.0.1:47821` and validates loopback `Host` headers (`127.0.0.1` / `localhost`). It is **not** exposed to your LAN.
+
+- **Real Android phone over USB (`adb reverse`):**
+  ```powershell
+  adb reverse tcp:47821 tcp:47821
+  ```
+  Then point the Android app's `syncServerUrl` to `http://127.0.0.1:47821`.
+- **Wireless sync (recommended):** Use a private encrypted tunnel/VPN (e.g., Tailscale Serve) pointing at `http://127.0.0.1:47821` rather than opening the port to `0.0.0.0`.
+- **Emulator note:** `10.0.2.2` is emulator-only and blocked by the server's loopback `Host` header check unless you forward via `adb reverse` or a tunnel.
+
+## Strict Mode Design Note
+
+- `strictMode.challengeCode` is **intentional typing friction** (displayed in the desktop UI so you must deliberately type the random 16-character code to unlock), **not a security secret**. For stronger self-control locks, use `timer` mode.
