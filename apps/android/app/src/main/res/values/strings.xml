@@ -1,5 +1,92 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">FocusTick</string>
+    <string name="accessibility_label">FocusTick Blocker &amp; Shorts Shield</string>
     <string name="accessibility_desc">Allows FocusTick to detect distracting apps, YouTube Shorts, Instagram/Facebook Reels, browser URLs, and enforce Strict Mode anti-tamper protection.</string>
+    <string name="device_admin_label">FocusTick Strict Mode Guard</string>
     <string name="device_admin_desc">Prevents uninstalling FocusTick while Strict Mode is active.</string>
+
+    <!-- Navigation -->
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_habits">Habits</string>
+    <string name="nav_focus">Focus</string>
+    <string name="nav_blocker">Blocker</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Common -->
+    <string name="action_add">Add</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_done">Done</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_return_tasks">Return to Tasks</string>
+    <string name="action_start">Start</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_sync">Sync</string>
+    <string name="sync_idle">Local mode</string>
+    <string name="sync_ok">Synced</string>
+    <string name="sync_offline">Desktop offline</string>
+
+    <!-- Tasks -->
+    <string name="tasks_title">Tasks</string>
+    <string name="tasks_input_hint">Add task (e.g. Study math !high tomorrow)</string>
+    <string name="tasks_empty">No tasks yet. Add your first task above.</string>
+    <string name="tasks_section_today">Today</string>
+    <string name="tasks_section_upcoming">Upcoming</string>
+    <string name="tasks_section_done">Completed</string>
+
+    <!-- Habits -->
+    <string name="habits_title">Habits</string>
+    <string name="habits_input_hint">New habit name</string>
+    <string name="habits_empty">No habits yet. Build consistency with daily check-ins.</string>
+    <string name="habits_check_in">Check in</string>
+    <string name="habits_streak_format">%1$d day streak</string>
+    <string name="habits_longest_format">Best: %1$d d</string>
+
+    <!-- Focus -->
+    <string name="focus_title">Focus Studio</string>
+    <string name="focus_ready">Ready for deep work</string>
+    <string name="focus_active">Focus lock active</string>
+    <string name="focus_start_session">Start %1$dm Focus</string>
+    <string name="focus_end_session">End Focus Session</string>
+    <string name="focus_sessions_today">Sessions today: %1$d</string>
+    <string name="focus_minutes_today">Focus minutes today: %1$d min</string>
+
+    <!-- Blocker -->
+    <string name="blocker_title">Blocker</string>
+    <string name="blocker_permissions_title">Android Permissions</string>
+    <string name="blocker_accessibility_btn">Enable Accessibility Service</string>
+    <string name="blocker_usage_granted">Usage Access Granted</string>
+    <string name="blocker_usage_btn">Grant Usage Access</string>
+    <string name="blocker_device_admin_btn">Enable Device Admin (Strict Mode)</string>
+    <string name="blocker_strict_title">Strict Mode</string>
+    <string name="blocker_strict_locked">Strict Mode: LOCKED</string>
+    <string name="blocker_strict_unlocked">Strict Mode: Unlocked</string>
+    <string name="blocker_strict_lock_1h">Lock Strict Mode for 1 Hour</string>
+    <string name="blocker_rules_title">Block Rules</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_dynamic_color">Material You dynamic color</string>
+    <string name="settings_sync_url">Desktop Sync Server URL</string>
+    <string name="settings_sync_hint">For a real phone over USB, run: adb reverse tcp:47821 tcp:47821 and use http://127.0.0.1:47821</string>
+    <string name="settings_pomodoro_work">Focus duration (minutes)</string>
+    <string name="settings_pomodoro_break">Break duration (minutes)</string>
+
+    <!-- Overlay & Alarm -->
+    <string name="overlay_title">FocusTick Guard</string>
+    <string name="overlay_default_reason">Blocked by FocusTick</string>
+    <string name="alarm_title">Strict Morning Alarm</string>
+    <string name="alarm_prompt">Solve to dismiss: %1$d × %2$d + 11</string>
+    <string name="alarm_answer_label">Answer</string>
+    <string name="alarm_wrong">Incorrect answer — try again.</string>
+    <string name="alarm_silence">Silence Alarm</string>
+    <string name="device_admin_locked_msg">Strict Mode is currently active in FocusTick. Device Admin removal is locked.</string>
+    <string name="device_admin_disabled_msg">Deactivating FocusTick Strict Mode protection.</string>
 </resources>
