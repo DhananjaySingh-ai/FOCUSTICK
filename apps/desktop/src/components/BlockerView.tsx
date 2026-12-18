@@ -1,5 +1,16 @@
 import { useState } from 'react';
-import { Lock, Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Unlock } from 'lucide-react';
+import {
+  AlertCircle,
+  BellRing,
+  Lock,
+  Plus,
+  RefreshCw,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
 import {
   isStrictModeLocked,
   type AppSettings,
@@ -59,6 +70,15 @@ export function BlockerView({
 
   const locked = isStrictModeLocked(strictMode, new Date());
 
+  async function wrapAction(fn: () => Promise<void>) {
+    setErrorMsg(null);
+    try {
+      await fn();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Action failed');
+    }
+  }
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
@@ -107,76 +127,85 @@ export function BlockerView({
     setHostsMessage(res.message);
   }
 
-  async function wrapAction(fn: () => Promise<void>) {
-    setErrorMsg(null);
-    try {
-      await fn();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Action failed');
-    }
-  }
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {errorMsg && (
-        <div className="card" style={{ borderColor: 'var(--danger)', color: '#fecaca' }}>
-          {errorMsg}
+        <div className="error-banner" role="alert">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <AlertCircle size={16} />
+            {errorMsg}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => setErrorMsg(null)}>
+            Dismiss
+          </button>
         </div>
       )}
 
       <div className="grid-2">
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div
+          className={`card ${locked ? 'strict-card-locked' : ''}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {locked ? <Lock size={17} color="#f59e0b" /> : <Unlock size={17} />}
-              Strict Mode (Anti-Bypass Lock)
-            </strong>
+            <span className="section-heading" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {locked ? <Lock size={16} color="#fb7185" /> : <Unlock size={16} color="#818cf8" />}
+              Strict Mode Guard
+            </span>
             <span className={`chip ${locked ? 'urgent' : ''}`}>
-              {locked ? `LOCKED (${strictMode.lockType})` : 'Unlocked'}
+              {locked ? `LOCKED • ${strictMode.lockType}` : 'Unlocked'}
             </span>
           </div>
 
           {!locked ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-              <input
-                type="number"
-                className="input"
-                style={{ width: 95 }}
-                min={5}
-                max={1440}
-                value={strictDuration}
-                onChange={(e) => setStrictDuration(Number(e.target.value) || 60)}
-              />
-              <span style={{ fontSize: '0.84rem', color: 'var(--muted)' }}>min</span>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void wrapAction(() => onEnableStrictMode({ lockType: 'timer', durationMinutes: strictDuration }))}
-              >
-                Lock by Timer
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => void wrapAction(() => onEnableStrictMode({ lockType: 'challenge' }))}
-              >
-                Lock by Challenge Code
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <span className="muted-text">
+                Prevents disabling strict rules, closing FocusTick, or clearing Windows hosts blocks until unlocked.
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <input
+                  type="number"
+                  className="input"
+                  style={{ width: 92 }}
+                  min={5}
+                  max={1440}
+                  value={strictDuration}
+                  onChange={(e) => setStrictDuration(Number(e.target.value) || 60)}
+                />
+                <span className="muted-text">min</span>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() =>
+                    void wrapAction(() => onEnableStrictMode({ lockType: 'timer', durationMinutes: strictDuration }))
+                  }
+                >
+                  <Lock size={14} /> Lock by Timer
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => void wrapAction(() => onEnableStrictMode({ lockType: 'challenge' }))}
+                >
+                  Challenge Lock
+                </button>
+              </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {strictMode.lockType === 'timer' ? (
-                <div style={{ fontSize: '0.86rem', color: 'var(--muted)' }}>
+                <div className="muted-text">
                   Locked until{' '}
-                  {strictMode.lockedUntil && !Number.isNaN(new Date(strictMode.lockedUntil).getTime())
-                    ? new Date(strictMode.lockedUntil).toLocaleString()
-                    : 'unlock time'}
-                  . Strict rules and app quit are locked.
+                  <strong style={{ color: '#f8fafc' }}>
+                    {strictMode.lockedUntil && !Number.isNaN(new Date(strictMode.lockedUntil).getTime())
+                      ? new Date(strictMode.lockedUntil).toLocaleString()
+                      : 'unlock time'}
+                  </strong>
+                  . Strict rules and window close are protected.
                 </div>
               ) : (
                 <>
-                  <div style={{ fontSize: '0.84rem', color: 'var(--muted)' }}>
-                    Type challenge code <code>{strictMode.challengeCode}</code> to unlock:
+                  <div className="muted-text">
+                    Type friction code <code>{strictMode.challengeCode}</code> to unlock:
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
@@ -184,7 +213,7 @@ export function BlockerView({
                       style={{ flex: 1 }}
                       value={unlockInput}
                       onChange={(e) => setUnlockInput(e.target.value)}
-                      placeholder="Enter challenge code"
+                      placeholder="Enter challenge code…"
                     />
                     <button
                       type="button"
@@ -199,34 +228,49 @@ export function BlockerView({
             </div>
           )}
 
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <strong>Strict Morning Alarm (Anti-Doomscroll)</strong>
+          <div
+            style={{
+              borderTop: '1px solid var(--border)',
+              paddingTop: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <span className="section-heading" style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.86rem' }}>
+              <BellRing size={14} color="#f59e0b" /> Strict Morning Alarm
+            </span>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}>
+              <label className="chip" style={{ cursor: 'pointer', padding: '6px 10px' }}>
                 <input
                   type="checkbox"
+                  style={{ accentColor: 'var(--accent)' }}
                   checked={strictMode.strictAlarm.enabled}
-                  onChange={(e) => void onUpdateStrictAlarm({ enabled: e.target.checked })}
+                  onChange={(e) => void wrapAction(() => onUpdateStrictAlarm({ enabled: e.target.checked }))}
                 />
                 Enabled
               </label>
               <input
                 type="time"
                 className="input"
+                style={{ padding: '6px 10px' }}
                 value={strictMode.strictAlarm.time}
-                onChange={(e) => void onUpdateStrictAlarm({ time: e.target.value })}
+                onChange={(e) => void wrapAction(() => onUpdateStrictAlarm({ time: e.target.value }))}
               />
               <select
                 className="input"
+                style={{ padding: '6px 10px' }}
                 value={strictMode.strictAlarm.challengeType}
                 onChange={(e) =>
-                  void onUpdateStrictAlarm({ challengeType: e.target.value as 'math' | 'typing' })
+                  void wrapAction(() =>
+                    onUpdateStrictAlarm({ challengeType: e.target.value as 'math' | 'typing' })
+                  )
                 }
               >
                 <option value="math">Math Puzzle</option>
                 <option value="typing">Typing Challenge</option>
               </select>
-              <button type="button" className="btn" onClick={onTestStrictAlarm}>
+              <button type="button" className="btn btn-sm" onClick={onTestStrictAlarm}>
                 Test Alarm
               </button>
             </div>
@@ -234,43 +278,73 @@ export function BlockerView({
         </div>
 
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <strong>Windows & Browser Enforcement</strong>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem' }}>
+          <span className="section-heading" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Shield size={16} color="#10b981" /> Windows &amp; Browser Enforcement
+          </span>
+
+          <label className="toggle-row">
             <input
               type="checkbox"
               checked={settings.processBlockingEnabled}
-              onChange={(e) => void onUpdateSettings({ processBlockingEnabled: e.target.checked })}
+              onChange={(e) => void wrapAction(() => onUpdateSettings({ processBlockingEnabled: e.target.checked }))}
             />
-            Enforce Windows Desktop Process Blocker (auto-closes blocked apps)
+            <div>
+              <div style={{ fontSize: '0.86rem', fontWeight: 500 }}>Windows Process Blocker</div>
+              <div className="muted-text" style={{ fontSize: '0.75rem' }}>
+                Automatically closes blocked desktop apps (protected apps excluded)
+              </div>
+            </div>
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem' }}>
+
+          <label className="toggle-row">
             <input
               type="checkbox"
               checked={settings.blockDuringPomodoro}
-              onChange={(e) => void onUpdateSettings({ blockDuringPomodoro: e.target.checked })}
+              onChange={(e) => void wrapAction(() => onUpdateSettings({ blockDuringPomodoro: e.target.checked }))}
             />
-            Activate Pomodoro-Only rules automatically during focus timer
+            <div>
+              <div style={{ fontSize: '0.86rem', fontWeight: 500 }}>Auto-enable Pomodoro Rules</div>
+              <div className="muted-text" style={{ fontSize: '0.75rem' }}>
+                Activates Pomodoro-Only rules during every focus session
+              </div>
+            </div>
           </label>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn" onClick={() => void handleSyncHosts(true)}>
-              <ShieldCheck size={15} /> Sync Windows Hosts Block
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 2 }}>
+            <button type="button" className="btn btn-sm" onClick={() => void handleSyncHosts(true)}>
+              <ShieldCheck size={14} /> Sync Hosts File
             </button>
-            <button type="button" className="btn" onClick={() => void handleSyncHosts(false)}>
-              Clear Hosts Block
+            <button type="button" className="btn btn-sm" onClick={() => void handleSyncHosts(false)}>
+              Clear Hosts
             </button>
-            <button type="button" className="btn" onClick={() => void refreshProcesses()}>
-              <RefreshCw size={15} /> Pick Running Windows App
+            <button type="button" className="btn btn-sm" onClick={() => void refreshProcesses()}>
+              <RefreshCw size={14} /> Pick Running App
             </button>
           </div>
-          {hostsMessage && <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>{hostsMessage}</div>}
+
+          {hostsMessage && (
+            <div
+              style={{
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border)',
+                fontSize: '0.78rem',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {hostsMessage}
+            </div>
+          )}
+
           {processes.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 96, overflowY: 'auto' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 92, overflowY: 'auto' }}>
               {processes.map((p) => (
                 <button
                   key={p.name}
                   type="button"
                   className="chip"
-                  style={{ cursor: 'pointer', border: 'none' }}
+                  style={{ cursor: 'pointer' }}
                   onClick={() => {
                     setType('app');
                     setTargetsText((prev) => (prev ? `${prev}, ${p.name}` : p.name));
@@ -285,9 +359,9 @@ export function BlockerView({
         </div>
       </div>
 
-      <form onSubmit={handleCreate} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <strong>Create Blocker Rule</strong>
-        <div className="grid-3">
+      <form onSubmit={handleCreate} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <span className="section-heading">Create Blocker Rule</span>
+        <div className="grid-3" style={{ gap: 10 }}>
           <input
             className="input"
             placeholder="Rule name (e.g. Limit Reddit 15m)"
@@ -297,7 +371,7 @@ export function BlockerView({
           <select className="input" value={type} onChange={(e) => setType(e.target.value as BlockTargetType)}>
             <option value="website">Website / Domain</option>
             <option value="app">Desktop / Android App</option>
-            <option value="shorts_reels">Shorts & Reels Blocker</option>
+            <option value="shorts_reels">Shorts &amp; Reels Blocker</option>
             <option value="keyword">Keyword Filter</option>
             <option value="adult_content">Adult Content Blocker</option>
           </select>
@@ -311,42 +385,48 @@ export function BlockerView({
           </select>
         </div>
 
-        <div className="grid-2">
+        <div className="grid-2" style={{ gap: 10 }}>
           <input
             className="input"
             placeholder={
               type === 'app'
-                ? 'Targets (comma-separated): discord, steam, com.instagram.android'
+                ? 'Targets: discord, steam, com.instagram.android'
                 : type === 'keyword'
-                ? 'Keywords (comma-separated): gossip, spoiler, gambling'
-                : 'Domains (comma-separated): youtube.com, reddit.com, x.com'
+                ? 'Keywords: gossip, spoiler, gambling'
+                : 'Domains: youtube.com, reddit.com, x.com'
             }
             value={targetsText}
             onChange={(e) => setTargetsText(e.target.value)}
           />
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <select className="input" value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <select
+              className="input"
+              style={{ flex: 1, minWidth: 130 }}
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value as Platform)}
+            >
               <option value="all">All Platforms</option>
               <option value="windows">Windows Only</option>
               <option value="extension">Browser Only</option>
               <option value="android">Android Only</option>
             </select>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}>
+            <label className="chip" style={{ cursor: 'pointer', padding: '7px 10px' }}>
               <input
                 type="checkbox"
+                style={{ accentColor: 'var(--accent)' }}
                 checked={ruleStrict}
                 onChange={(e) => setRuleStrict(e.target.checked)}
               />
               Strict Protected
             </label>
-            <button type="submit" className="btn btn-primary" style={{ marginLeft: 'auto' }}>
+            <button type="submit" className="btn btn-primary">
               <Plus size={15} /> Add Rule
             </button>
           </div>
         </div>
 
         {mode === 'schedule' && (
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: '0.84rem', color: 'var(--muted)' }}>
             <span>Weekdays from</span>
             <input type="time" className="input" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
             <span>to</span>
@@ -354,7 +434,7 @@ export function BlockerView({
           </div>
         )}
         {mode === 'daily_limit' && (
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: '0.84rem', color: 'var(--muted)' }}>
             <span>Max daily minutes:</span>
             <input
               type="number"
@@ -367,7 +447,7 @@ export function BlockerView({
           </div>
         )}
         {mode === 'launch_limit' && (
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: '0.84rem', color: 'var(--muted)' }}>
             <span>Max opens/launches per day:</span>
             <input
               type="number"
@@ -380,7 +460,7 @@ export function BlockerView({
           </div>
         )}
         {mode === 'goal_based' && (
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.84rem', color: 'var(--muted)' }}>
             <span>Complete</span>
             <input
               type="number"
@@ -389,7 +469,7 @@ export function BlockerView({
               value={reqTasks}
               onChange={(e) => setReqTasks(Number(e.target.value) || 1)}
             />
-            <span>tasks &</span>
+            <span>tasks &amp;</span>
             <input
               type="number"
               className="input"
@@ -414,33 +494,45 @@ export function BlockerView({
         {rules.map((rule) => (
           <div
             key={rule.id}
-            className="card"
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+            className="card card-interactive"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 14,
+              padding: '14px 16px',
+            }}
           >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <ShieldAlert size={16} color={rule.enabled ? '#10b981' : '#94a3b8'} />
-                <strong>{rule.name}</strong>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className={`status-dot ${rule.enabled ? 'online' : 'idle'}`} />
+                <ShieldAlert size={15} color={rule.enabled ? '#34d399' : '#64748b'} />
+                <strong style={{ fontSize: '0.92rem' }}>{rule.name}</strong>
                 <span className="chip">{rule.type}</span>
-                <span className="chip">{rule.mode}</span>
+                <span className="chip accent">{rule.mode}</span>
                 <span className="chip">{rule.platform}</span>
-                {rule.strictMode && <span className="chip urgent">Strict</span>}
+                {rule.strictMode && (
+                  <span className="chip urgent">
+                    <Lock size={10} /> Strict
+                  </span>
+                )}
               </div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: 4 }}>
+              <div className="muted-text" style={{ marginTop: 6, fontSize: '0.78rem' }}>
                 Targets: {rule.targets.length > 0 ? rule.targets.join(', ') : 'Built-in pattern matcher'}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
               <button
                 type="button"
-                className={`btn ${rule.enabled ? 'btn-success' : ''}`}
+                className={`btn btn-sm ${rule.enabled ? 'btn-success' : ''}`}
                 onClick={() => void wrapAction(() => onUpdateRule(rule.id, { enabled: !rule.enabled }))}
               >
                 {rule.enabled ? 'Active' : 'Paused'}
               </button>
               <button
                 type="button"
-                className="btn btn-danger"
+                className="btn btn-danger btn-icon"
+                aria-label="Delete rule"
                 onClick={() => void wrapAction(() => onDeleteRule(rule.id))}
               >
                 <Trash2 size={14} />

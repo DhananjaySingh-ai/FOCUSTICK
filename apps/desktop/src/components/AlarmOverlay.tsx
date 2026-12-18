@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BellRing } from 'lucide-react';
+import { BellRing, CheckCircle2 } from 'lucide-react';
 import type { TaskItem } from '@focustick/core';
 
 interface AlarmOverlayProps {
@@ -42,18 +42,51 @@ export function AlarmOverlay({
 
   return (
     <div className="modal-backdrop">
-      <div className="modal-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#fca5a5' }}>
-          <BellRing size={22} />
-          <strong style={{ fontSize: '1.1rem' }}>
-            {mode === 'strict_alarm' ? 'Strict Morning Alarm' : 'Constant Task Reminder'}
-          </strong>
+      <div className="modal-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 10,
+              background: 'var(--danger-soft)',
+              border: '1px solid rgba(244,63,94,0.35)',
+              display: 'grid',
+              placeItems: 'center',
+              color: '#fda4af',
+              flexShrink: 0,
+            }}
+          >
+            <BellRing size={20} />
+          </div>
+          <div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
+              {mode === 'strict_alarm' ? 'Strict Morning Alarm' : 'Constant Task Reminder'}
+            </div>
+            <div className="muted-text">
+              {mode === 'strict_alarm'
+                ? 'Complete the challenge below to silence the alarm'
+                : 'Persistent reminder stays visible until resolved'}
+            </div>
+          </div>
         </div>
 
         {mode === 'constant_reminder' && task ? (
           <>
-            <div style={{ fontSize: '1.05rem', fontWeight: 600 }}>{task.title}</div>
-            {task.notes && <div style={{ color: 'var(--muted)', fontSize: '0.88rem' }}>{task.notes}</div>}
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 10,
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              <div style={{ fontSize: '1rem', fontWeight: 600 }}>{task.title}</div>
+              {task.notes && <div className="muted-text">{task.notes}</div>}
+            </div>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button type="button" className="btn" onClick={onDismiss}>
                 Snooze / Dismiss
@@ -67,27 +100,38 @@ export function AlarmOverlay({
                     onDismiss();
                   }}
                 >
-                  Mark Completed
+                  <CheckCircle2 size={15} /> Mark Completed
                 </button>
               )}
             </div>
           </>
         ) : (
-          <form onSubmit={handleStrictUnlock} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
-              {challengeType === 'math'
-                ? `Solve to silence alarm: ${puzzle.question}`
-                : `Type exactly: ${puzzle.phrase}`}
+          <form onSubmit={handleStrictUnlock} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div
+              style={{
+                padding: '14px 16px',
+                borderRadius: 10,
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border)',
+                textAlign: 'center',
+              }}
+            >
+              <div className="muted-text" style={{ marginBottom: 4 }}>
+                {challengeType === 'math' ? 'Solve this expression' : 'Type this phrase exactly'}
+              </div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 700, letterSpacing: '0.02em', color: '#f8fafc' }}>
+                {challengeType === 'math' ? puzzle.question : puzzle.phrase}
+              </div>
             </div>
             <input
               className="input"
               autoFocus
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
-              placeholder="Enter answer..."
+              placeholder="Enter answer…"
             />
-            {error && <div style={{ color: '#fca5a5', fontSize: '0.82rem' }}>{error}</div>}
-            <button type="submit" className="btn btn-primary">
+            {error && <div style={{ color: '#fda4af', fontSize: '0.82rem' }}>{error}</div>}
+            <button type="submit" className="btn btn-primary" style={{ padding: '10px 16px' }}>
               Verify &amp; Silence Alarm
             </button>
           </form>

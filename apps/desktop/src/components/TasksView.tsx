@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
   BellRing,
-  CheckCircle2,
-  Circle,
+  Check,
+  Clock,
+  Inbox,
   Play,
   Plus,
   Repeat,
+  Sparkles,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   parseNaturalTaskInput,
@@ -83,50 +86,67 @@ export function TasksView({
   async function handleQuickAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!quickInput.trim()) return;
-    const targetListId =
-      lists.some((l) => l.id === activeFilter) ? activeFilter : 'inbox';
+    const targetListId = lists.some((l) => l.id === activeFilter) ? activeFilter : 'inbox';
     await onCreateTask(quickInput.trim(), targetListId);
     setQuickInput('');
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: selectedTask ? '1fr 340px' : '1fr', gap: 18 }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: selectedTask ? '1fr 360px' : '1fr', gap: 18, alignItems: 'start' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
         <form onSubmit={handleQuickAdd} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <input
-              className="input"
-              style={{ flex: 1 }}
-              value={quickInput}
-              onChange={(e) => setQuickInput(e.target.value)}
-              placeholder='Quick Add (NLP): e.g. "Finish physics report tomorrow at 5pm #study !high 45m daily *constant"'
-            />
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
+              <Sparkles
+                size={15}
+                color="#818cf8"
+                style={{ position: 'absolute', left: 12, pointerEvents: 'none' }}
+              />
+              <input
+                className="input"
+                style={{ width: '100%', paddingLeft: 36 }}
+                value={quickInput}
+                onChange={(e) => setQuickInput(e.target.value)}
+                placeholder='Add task with NLP: "Physics report tomorrow 5pm #study !high 45m daily *constant"'
+              />
+            </div>
             <button type="submit" className="btn btn-primary">
               <Plus size={16} /> Add Task
             </button>
           </div>
           {parsedPreview && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-              <span className="chip">Title: {parsedPreview.title}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingTop: 2 }}>
+              <span className="chip accent">Title: {parsedPreview.title}</span>
               {parsedPreview.dueAt && (
                 <span className="chip">
-                  Due: {new Date(parsedPreview.dueAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                  <Clock size={11} />
+                  {new Date(parsedPreview.dueAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
                 </span>
               )}
               {parsedPreview.priority > 0 && (
-                <span className={`chip ${parsedPreview.priority === 3 ? 'urgent' : parsedPreview.priority === 2 ? 'medium' : 'low'}`}>
-                  Priority: {PRIORITY_LABELS[parsedPreview.priority]}
+                <span
+                  className={`chip ${
+                    parsedPreview.priority === 3 ? 'urgent' : parsedPreview.priority === 2 ? 'medium' : 'low'
+                  }`}
+                >
+                  {PRIORITY_LABELS[parsedPreview.priority]}
                 </span>
               )}
               {parsedPreview.recurrence !== 'none' && (
-                <span className="chip"><Repeat size={12} /> {parsedPreview.recurrence}</span>
+                <span className="chip">
+                  <Repeat size={11} /> {parsedPreview.recurrence}
+                </span>
               )}
               <span className="chip">{parsedPreview.durationMinutes}m</span>
               {parsedPreview.constantReminder && (
-                <span className="chip urgent"><BellRing size={12} /> Constant Reminder</span>
+                <span className="chip urgent">
+                  <BellRing size={11} /> Constant
+                </span>
               )}
               {parsedPreview.tags.map((tag) => (
-                <span key={tag} className="chip"><Tag size={11} /> #{tag}</span>
+                <span key={tag} className="chip">
+                  <Tag size={11} /> #{tag}
+                </span>
               ))}
             </div>
           )}
@@ -134,78 +154,113 @@ export function TasksView({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {filteredTasks.length === 0 ? (
-            <div className="card" style={{ color: 'var(--muted)', textAlign: 'center', padding: 32 }}>
-              No tasks in this view yet. Use the smart bar above to add one!
+            <div className="empty-state">
+              <Inbox size={26} color="#64748b" />
+              <strong style={{ color: 'var(--text-secondary)', fontSize: '0.94rem' }}>All clear in this view</strong>
+              <span style={{ fontSize: '0.82rem' }}>
+                Type a task above using natural language — dates, priorities, durations, and tags parse automatically.
+              </span>
             </div>
           ) : (
             filteredTasks.map((task) => {
               const completedSub = task.subtasks.filter((s) => s.done).length;
+              const list = lists.find((l) => l.id === task.listId);
+              const isSelected = selectedId === task.id;
               return (
                 <div
                   key={task.id}
-                  className="card"
+                  className={`card card-interactive ${isSelected ? 'card-selected' : ''}`}
                   onClick={() => setSelectedId(task.id)}
                   style={{
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: 12,
-                    borderColor: selectedId === task.id ? 'var(--accent)' : undefined,
+                    gap: 14,
+                    padding: '13px 16px',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, minWidth: 0 }}>
                     <button
                       type="button"
+                      className={`task-check ${task.completedAt ? 'done' : task.priority > 0 ? `p${task.priority}` : ''}`}
+                      style={{ marginTop: 2 }}
+                      aria-label={task.completedAt ? 'Mark incomplete' : 'Mark complete'}
                       onClick={(e) => {
                         e.stopPropagation();
                         void onToggleTask(task.id);
                       }}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: task.completedAt ? 'var(--success)' : 'var(--muted)' }}
                     >
-                      {task.completedAt ? <CheckCircle2 size={20} /> : <Circle size={20} />}
+                      {task.completedAt && <Check size={12} strokeWidth={3} />}
                     </button>
                     <div style={{ minWidth: 0 }}>
                       <div
                         style={{
                           fontWeight: 600,
+                          fontSize: '0.92rem',
+                          letterSpacing: '-0.01em',
                           textDecoration: task.completedAt ? 'line-through' : 'none',
                           color: task.completedAt ? 'var(--muted)' : 'var(--text)',
                         }}
                       >
                         {task.title}
                       </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                        {list && (
+                          <span className="chip">
+                            <span style={{ width: 6, height: 6, borderRadius: 99, background: list.color }} />
+                            {list.name}
+                          </span>
+                        )}
                         {task.dueAt && (
                           <span className="chip">
-                            {new Date(task.dueAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                            <Clock size={11} />
+                            {new Date(task.dueAt).toLocaleString([], {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
                           </span>
                         )}
                         {task.priority > 0 && (
-                          <span className={`chip ${task.priority === 3 ? 'urgent' : task.priority === 2 ? 'medium' : 'low'}`}>
+                          <span
+                            className={`chip ${
+                              task.priority === 3 ? 'urgent' : task.priority === 2 ? 'medium' : 'low'
+                            }`}
+                          >
                             {PRIORITY_LABELS[task.priority]}
                           </span>
                         )}
                         {task.recurrence !== 'none' && (
-                          <span className="chip"><Repeat size={11} /> {task.recurrence}</span>
+                          <span className="chip">
+                            <Repeat size={11} /> {task.recurrence}
+                          </span>
                         )}
                         {task.constantReminder && (
-                          <span className="chip urgent"><BellRing size={11} /> Constant</span>
+                          <span className="chip urgent">
+                            <BellRing size={11} /> Constant
+                          </span>
                         )}
                         {task.subtasks.length > 0 && (
-                          <span className="chip">{completedSub}/{task.subtasks.length} steps</span>
+                          <span className="chip success">
+                            {completedSub}/{task.subtasks.length} steps
+                          </span>
                         )}
                         {task.tags.map((tag) => (
-                          <span key={tag} className="chip">#{tag}</span>
+                          <span key={tag} className="chip">
+                            #{tag}
+                          </span>
                         ))}
                       </div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                     <button
                       type="button"
-                      className="btn"
+                      className="btn btn-icon"
                       title="Start Pomodoro for this task"
+                      aria-label="Start Pomodoro"
                       onClick={(e) => {
                         e.stopPropagation();
                         onStartPomodoroForTask(task);
@@ -215,7 +270,9 @@ export function TasksView({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-danger"
+                      className="btn btn-danger btn-icon"
+                      title="Delete task"
+                      aria-label="Delete task"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (selectedId === task.id) setSelectedId(null);
@@ -233,27 +290,52 @@ export function TasksView({
       </div>
 
       {selectedTask && (
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12, height: 'fit-content' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Task Details</strong>
-            <button type="button" className="btn" onClick={() => setSelectedId(null)}>
-              Close
+        <div
+          className="card"
+          style={{ display: 'flex', flexDirection: 'column', gap: 14, position: 'sticky', top: 0 }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              paddingBottom: 10,
+              borderBottom: '1px solid var(--border)',
+            }}
+          >
+            <span className="section-heading">Task Details</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label="Close details"
+              onClick={() => setSelectedId(null)}
+            >
+              <X size={16} />
             </button>
           </div>
-          <input
-            className="input"
-            value={selectedTask.title}
-            onChange={(e) => void onUpdateTask(selectedTask.id, { title: e.target.value })}
-          />
-          <textarea
-            className="input"
-            rows={3}
-            placeholder="Notes..."
-            value={selectedTask.notes}
-            onChange={(e) => void onUpdateTask(selectedTask.id, { notes: e.target.value })}
-          />
-          <div className="grid-2">
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
+
+          <label className="field-label">
+            Title
+            <input
+              className="input"
+              value={selectedTask.title}
+              onChange={(e) => void onUpdateTask(selectedTask.id, { title: e.target.value })}
+            />
+          </label>
+
+          <label className="field-label">
+            Notes
+            <textarea
+              className="input"
+              rows={3}
+              placeholder="Add context, links, or details…"
+              value={selectedTask.notes}
+              onChange={(e) => void onUpdateTask(selectedTask.id, { notes: e.target.value })}
+            />
+          </label>
+
+          <div className="grid-2" style={{ gap: 10 }}>
+            <label className="field-label">
               Priority
               <select
                 className="input"
@@ -268,7 +350,7 @@ export function TasksView({
                 <option value={3}>High / Urgent</option>
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
+            <label className="field-label">
               Repeat
               <select
                 className="input"
@@ -285,8 +367,9 @@ export function TasksView({
               </select>
             </label>
           </div>
-          <div className="grid-2">
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
+
+          <div className="grid-2" style={{ gap: 10 }}>
+            <label className="field-label">
               Duration (min)
               <input
                 type="number"
@@ -299,7 +382,7 @@ export function TasksView({
                 }
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
+            <label className="field-label">
               List
               <select
                 className="input"
@@ -314,7 +397,8 @@ export function TasksView({
               </select>
             </label>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem' }}>
+
+          <label className="toggle-row">
             <input
               type="checkbox"
               checked={selectedTask.constantReminder}
@@ -322,9 +406,15 @@ export function TasksView({
                 void onUpdateTask(selectedTask.id, { constantReminder: e.target.checked })
               }
             />
-            Constant Reminder (persistent alarm until dismissed)
+            <div>
+              <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>Constant Reminder</div>
+              <div className="muted-text" style={{ fontSize: '0.75rem' }}>
+                Persistent alarm until dismissed or completed
+              </div>
+            </div>
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
+
+          <label className="field-label">
             Location Reminder Tag
             <input
               className="input"
@@ -335,15 +425,48 @@ export function TasksView({
               }
             />
           </label>
-          <div>
-            <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: 6 }}>
-              Checklist / Subtasks
+
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="field-label">Checklist</span>
+              {selectedTask.subtasks.length > 0 && (
+                <span className="muted-text" style={{ fontSize: '0.74rem', fontVariantNumeric: 'tabular-nums' }}>
+                  {selectedTask.subtasks.filter((s) => s.done).length}/{selectedTask.subtasks.length} done
+                </span>
+              )}
             </div>
+            {selectedTask.subtasks.length > 0 && (
+              <div className="progress-track" style={{ height: 5 }}>
+                <div
+                  className="progress-fill"
+                  style={{
+                    width: `${Math.round(
+                      (selectedTask.subtasks.filter((s) => s.done).length / selectedTask.subtasks.length) * 100
+                    )}%`,
+                    background: 'var(--success)',
+                  }}
+                />
+              </div>
+            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {selectedTask.subtasks.map((sub) => (
-                <label key={sub.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <label
+                  key={sub.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 8px',
+                    borderRadius: 7,
+                    background: 'var(--bg-input)',
+                    border: '1px solid var(--border)',
+                    cursor: 'pointer',
+                    fontSize: '0.84rem',
+                  }}
+                >
                   <input
                     type="checkbox"
+                    style={{ accentColor: 'var(--success)' }}
                     checked={sub.done}
                     onChange={() => {
                       const next = selectedTask.subtasks.map((s) =>
@@ -352,22 +475,27 @@ export function TasksView({
                       void onUpdateTask(selectedTask.id, { subtasks: next });
                     }}
                   />
-                  <span style={{ textDecoration: sub.done ? 'line-through' : 'none' }}>
+                  <span
+                    style={{
+                      textDecoration: sub.done ? 'line-through' : 'none',
+                      color: sub.done ? 'var(--muted)' : 'var(--text)',
+                    }}
+                  >
                     {sub.title}
                   </span>
                 </label>
               ))}
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
                 <input
                   className="input"
-                  style={{ flex: 1, padding: '6px 10px' }}
-                  placeholder="Add subtask..."
+                  style={{ flex: 1, padding: '7px 10px', fontSize: '0.82rem' }}
+                  placeholder="Add subtask…"
                   value={newSubtaskTitle}
                   onChange={(e) => setNewSubtaskTitle(e.target.value)}
                 />
                 <button
                   type="button"
-                  className="btn"
+                  className="btn btn-sm"
                   onClick={() => {
                     if (!newSubtaskTitle.trim()) return;
                     const next = [

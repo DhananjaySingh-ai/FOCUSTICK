@@ -4,47 +4,89 @@
     <meta charset="UTF-8" />
     <title>Blocked by FocusTick</title>
     <style>
+      * { box-sizing: border-box; }
       body {
         margin: 0;
         min-height: 100vh;
         display: grid;
         place-items: center;
-        background: #0b1020;
-        color: #eef2ff;
-        font-family: 'Segoe UI', system-ui, sans-serif;
+        padding: 20px;
+        background:
+          radial-gradient(ellipse 70% 50% at 50% 0%, rgba(99, 102, 241, 0.14), transparent 65%),
+          #080b11;
+        color: #f1f5f9;
+        font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
       }
       .box {
-        max-width: 520px;
-        background: #18223f;
-        border: 1px solid #27345a;
-        border-radius: 16px;
-        padding: 32px;
+        width: min(480px, 100%);
+        background: #131926;
+        border: 1px solid #2d3a52;
+        border-radius: 18px;
+        padding: 36px 32px;
         text-align: center;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      }
+      .shield {
+        width: 52px;
+        height: 52px;
+        margin: 0 auto 18px;
+        border-radius: 14px;
+        background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+        display: grid;
+        place-items: center;
+        font-size: 22px;
+        font-weight: 800;
+        color: #fff;
+        box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.5rem;
+        letter-spacing: -0.025em;
+      }
+      p.lead {
+        margin: 0;
+        color: #8494ac;
+        font-size: 0.9rem;
+        line-height: 1.5;
       }
       .reason {
-        margin: 14px 0;
-        padding: 10px 14px;
+        margin: 20px 0 10px;
+        padding: 11px 14px;
         border-radius: 10px;
-        background: rgba(239, 68, 68, 0.16);
-        color: #fecaca;
+        background: rgba(244, 63, 94, 0.12);
+        border: 1px solid rgba(244, 63, 94, 0.32);
+        color: #fda4af;
+        font-size: 0.86rem;
+        font-weight: 500;
+      }
+      #target {
+        font-size: 0.78rem;
+        color: #64748b;
+        word-break: break-all;
+        margin: 0 0 22px;
       }
       button {
-        padding: 10px 18px;
-        border-radius: 8px;
-        border: none;
-        background: #6366f1;
+        padding: 10px 20px;
+        border-radius: 9px;
+        border: 1px solid rgba(129, 140, 248, 0.5);
+        background: linear-gradient(180deg, #6d70f8 0%, #585be8 100%);
         color: #fff;
         font-weight: 600;
+        font-size: 0.88rem;
         cursor: pointer;
+        box-shadow: 0 4px 14px rgba(99, 102, 241, 0.3);
       }
+      button:hover { background: linear-gradient(180deg, #7578ff 0%, #6063ee 100%); }
     </style>
   </head>
   <body>
     <div class="box">
+      <div class="shield">F</div>
       <h1>Stay Focused</h1>
-      <p>FocusTick blocked this page so you can protect your deep work.</p>
+      <p class="lead">FocusTick intercepted this page to protect your deep work session.</p>
       <div id="reason" class="reason"></div>
-      <p id="target" style="font-size: 0.85rem; color: #94a3b8; word-break: break-all;"></p>
+      <p id="target"></p>
       <button id="backBtn">Go Back to Work</button>
     </div>
     <script src="blocked.js"></script>

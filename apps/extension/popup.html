@@ -4,54 +4,125 @@
     <meta charset="UTF-8" />
     <title>FocusTick Quick Add</title>
     <style>
-      body {
-        width: 320px;
-        margin: 0;
-        padding: 14px;
-        background: #0b1020;
-        color: #eef2ff;
-        font-family: 'Segoe UI', system-ui, sans-serif;
+      :root {
+        --bg: #080b11;
+        --card: #131926;
+        --input: #0a0e16;
+        --border: #1f2839;
+        --text: #f1f5f9;
+        --muted: #8494ac;
+        --accent: #6366f1;
       }
+      * { box-sizing: border-box; }
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      .logo {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        font-size: 13px;
+        color: #fff;
+        box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+      }
+      .title { font-weight: 700; font-size: 0.94rem; letter-spacing: -0.02em; }
+      .sub { font-size: 0.7rem; color: var(--muted); }
+      form { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
       input {
         width: 100%;
-        box-sizing: border-box;
-        padding: 8px 10px;
+        padding: 9px 11px;
         border-radius: 8px;
-        border: 1px solid #27345a;
-        background: #121931;
-        color: #eef2ff;
+        border: 1px solid var(--border);
+        background: var(--input);
+        color: var(--text);
+        font-size: 0.84rem;
+        outline: none;
+      }
+      input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
       }
       button {
-        margin-top: 8px;
         width: 100%;
-        padding: 8px;
+        padding: 9px;
         border-radius: 8px;
-        border: none;
-        background: #6366f1;
+        border: 1px solid rgba(129, 140, 248, 0.45);
+        background: linear-gradient(180deg, #6d70f8 0%, #585be8 100%);
         color: #fff;
         font-weight: 600;
+        font-size: 0.84rem;
         cursor: pointer;
       }
-      ul {
-        padding-left: 18px;
-        font-size: 0.85rem;
-      }
+      button:hover { background: linear-gradient(180deg, #7578ff 0%, #6063ee 100%); }
       .status {
-        font-size: 0.78rem;
-        color: #94a3b8;
-        margin-top: 6px;
+        font-size: 0.74rem;
+        color: var(--muted);
+        margin-top: 10px;
+        padding: 6px 9px;
+        border-radius: 7px;
+        background: var(--card);
+        border: 1px solid var(--border);
+      }
+      .section-label {
+        display: block;
+        margin: 14px 0 8px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #64748b;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      li {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        font-size: 0.82rem;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
     </style>
   </head>
   <body>
-    <strong>FocusTick Quick Capture</strong>
-    <form id="taskForm" style="margin-top: 8px;">
-      <input id="taskInput" placeholder="e.g. Read paper tomorrow 4pm !high" />
+    <div class="header">
+      <div class="logo">F</div>
+      <div>
+        <div class="title">FocusTick</div>
+        <div class="sub">Quick Task Capture</div>
+      </div>
+    </div>
+    <form id="taskForm">
+      <input id="taskInput" placeholder="Read paper tomorrow 4pm !high #study" />
       <button type="submit">Add to FocusTick</button>
     </form>
-    <div id="status" class="status"></div>
-    <hr style="border-color: #27345a; margin: 12px 0;" />
-    <strong style="font-size: 0.85rem;">Active Tasks</strong>
+    <div id="status" class="status">Connecting to desktop…</div>
+    <span class="section-label">Active Tasks</span>
     <ul id="taskList"></ul>
     <script src="popup.js"></script>
   </body>
