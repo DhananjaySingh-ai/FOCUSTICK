@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FocusTick — Site, Shorts/Reels & Keyword Blocker",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Blocks distracting websites, keywords, YouTube Shorts, Instagram/Facebook Reels, and syncs quick tasks with FocusTick Desktop.",
   "permissions": ["tabs", "storage", "alarms"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1:47821/*"],
