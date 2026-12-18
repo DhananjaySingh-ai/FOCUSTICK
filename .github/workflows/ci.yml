@@ -2,7 +2,7 @@ name: CI — Tests, Typecheck & Security Audit
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
   pull_request:
     branches: [main]
 
@@ -83,6 +83,14 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Compile Android debug APK & run Lint
+      - name: Run Android unit tests, Lint, Debug APK & UI test APK
         working-directory: apps/android
-        run: gradle lintDebug assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          if ! gradle testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --no-daemon > /tmp/android-build.log 2>&1; then
+            tail -n 100 /tmp/android-build.log
+            ERR_LINE=$(grep -E "^e:|Error:|FAILURE:|FAILED" /tmp/android-build.log | head -n 10 | tr '\n' ' ')
+            echo "::error::Android build failed: ${ERR_LINE:-see log}"
+            exit 1
+          fi
+          cat /tmp/android-build.log

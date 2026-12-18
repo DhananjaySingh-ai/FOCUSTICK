@@ -6,7 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Build
 import android.os.Process
-import com.focustick.app.data.AppUsageStat
+import com.focustick.app.domain.AppUsageStat
 import java.util.Calendar
 
 object UsageStatsHelper {
