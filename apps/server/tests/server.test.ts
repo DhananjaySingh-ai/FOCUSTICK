@@ -375,4 +375,78 @@ describe('FocusTick server API', () => {
       s.close();
     }
   });
+
+  it('validates huge numbers, wrong types, unicode, null bytes, non-object JSON, and bad encodings', async () => {
+    // Huge numbers rejected
+    const hugeDur = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Too long', durationMinutes: 1e9 }),
+    });
+    assert.equal(hugeDur.status, 400);
+
+    const hugeSec = await fetch(`${baseUrl}/api/usage/record`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'windows', target: 'app', addSeconds: 1e12 }),
+    });
+    assert.equal(hugeSec.status, 400);
+
+    // Wrong types rejected
+    const badPriority = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Bad prio', priority: 'high' }),
+    });
+    assert.equal(badPriority.status, 400);
+
+    const badTags = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Bad tags', tags: 'not-an-array' }),
+    });
+    assert.equal(badTags.status, 400);
+
+    const badRuleTargets = await fetch(`${baseUrl}/api/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Bad', type: 'app', mode: 'always', targets: [123] }),
+    });
+    assert.equal(badRuleTargets.status, 400);
+
+    // Null byte rejected in rule targets
+    const nullByte = await fetch(`${baseUrl}/api/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Null', type: 'app', mode: 'always', targets: ['bad\0app'] }),
+    });
+    assert.equal(nullByte.status, 400);
+
+    // Unicode / SQLi-like title stored safely without corruption
+    const tricky = "Fix 🚀 日本語 '; DROP TABLE snapshots; --";
+    const uniRes = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: tricky }),
+    });
+    assert.equal(uniRes.status, 201);
+    const uniTask = (await uniRes.json()) as { title: string };
+    assert.equal(uniTask.title, tricky);
+
+    // Array / primitive JSON rejected with 400
+    const arrBody = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(['not', 'an', 'object']),
+    });
+    assert.equal(arrBody.status, 400);
+
+    // Invalid URL encoding returns 400
+    const badEnc = await fetch(`${baseUrl}/api/tasks/%E0%A4%A`, { method: 'DELETE' });
+    assert.equal(badEnc.status, 400);
+
+    // Wrong HTTP method returns 404 JSON cleanly (no crash)
+    const wrongMethod = await fetch(`${baseUrl}/api/health`, { method: 'DELETE' });
+    assert.equal(wrongMethod.status, 404);
+  });
 });
