@@ -692,21 +692,46 @@ export class FocusTickStore {
     soundPreset?: PomodoroSession['soundPreset'];
     platform?: PomodoroSession['platform'];
   }): PomodoroSession {
+    const workMinutes =
+      input.workMinutes !== undefined
+        ? Math.round(assertFiniteNumber(input.workMinutes, 'workMinutes', 1, 180))
+        : this.state.settings.pomodoroWorkMinutes;
+    const breakMinutes =
+      input.breakMinutes !== undefined
+        ? Math.round(assertFiniteNumber(input.breakMinutes, 'breakMinutes', 1, 60))
+        : this.state.settings.pomodoroBreakMinutes;
+    const soundPreset = input.soundPreset ?? this.state.settings.defaultNoisePreset;
+    if (!VALID_NOISE_PRESETS.has(soundPreset)) {
+      throw new ValidationError('Invalid soundPreset');
+    }
+    const platform = input.platform ?? 'windows';
+    if (!VALID_PLATFORMS.has(platform)) {
+      throw new ValidationError('Invalid platform');
+    }
+    const taskId =
+      input.taskId === undefined || input.taskId === null
+        ? null
+        : assertString(input.taskId, 'taskId', 128);
+    const taskTitle =
+      input.taskTitle === undefined || input.taskTitle === null
+        ? null
+        : assertString(input.taskTitle, 'taskTitle', 300);
+
     // End any dangling active session cleanly
     for (const s of this.state.pomodoroSessions) {
       if (!s.endedAt) s.endedAt = new Date().toISOString();
     }
     const session: PomodoroSession = {
       id: randomUUID(),
-      taskId: input.taskId ?? null,
-      taskTitle: input.taskTitle ?? null,
-      workMinutes: input.workMinutes ?? this.state.settings.pomodoroWorkMinutes,
-      breakMinutes: input.breakMinutes ?? this.state.settings.pomodoroBreakMinutes,
+      taskId,
+      taskTitle,
+      workMinutes,
+      breakMinutes,
       startedAt: new Date().toISOString(),
       endedAt: null,
       completed: false,
-      soundPreset: input.soundPreset ?? this.state.settings.defaultNoisePreset,
-      platform: input.platform ?? 'windows',
+      soundPreset,
+      platform,
     };
     this.state.pomodoroSessions.unshift(session);
     this.persist();
@@ -717,7 +742,7 @@ export class FocusTickStore {
     const session = this.state.pomodoroSessions.find((s) => s.id === id);
     if (!session) return null;
     session.endedAt = new Date().toISOString();
-    session.completed = completed;
+    session.completed = Boolean(completed);
     this.persist();
     return session;
   }

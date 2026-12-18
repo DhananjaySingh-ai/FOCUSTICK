@@ -449,4 +449,27 @@ describe('FocusTick server API', () => {
     const wrongMethod = await fetch(`${baseUrl}/api/health`, { method: 'DELETE' });
     assert.equal(wrongMethod.status, 404);
   });
+
+  it('validates pomodoro start inputs (workMinutes, breakMinutes, soundPreset, platform)', async () => {
+    const badWork = await fetch(`${baseUrl}/api/pomodoro/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workMinutes: -50, breakMinutes: 5 }),
+    });
+    assert.equal(badWork.status, 400);
+
+    const badPreset = await fetch(`${baseUrl}/api/pomodoro/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workMinutes: 25, soundPreset: 'invalid-sound' }),
+    });
+    assert.equal(badPreset.status, 400);
+
+    const badPlatform = await fetch(`${baseUrl}/api/pomodoro/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workMinutes: 25, platform: 'mars' }),
+    });
+    assert.equal(badPlatform.status, 400);
+  });
 });
