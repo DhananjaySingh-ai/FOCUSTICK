@@ -934,8 +934,8 @@ export class FocusTickStore {
     if (this.strictLocked()) {
       throw new ValidationError('Strict Mode is already active', 423);
     }
-    if (!['timer', 'challenge', 'schedule'].includes(input?.lockType)) {
-      throw new ValidationError('Invalid strict mode lockType');
+    if (!['timer', 'challenge'].includes(input?.lockType)) {
+      throw new ValidationError('Invalid strict mode lockType (supported: timer, challenge)');
     }
     const safeMinutes =
       input.durationMinutes !== undefined

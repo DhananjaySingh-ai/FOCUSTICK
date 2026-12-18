@@ -357,4 +357,22 @@ describe('FocusTick server API', () => {
     const okRes = await fetch(`${baseUrl}/api/health`);
     assert.equal(okRes.status, 200);
   });
+
+  it('rejects unsupported strict mode lockType "schedule"', async () => {
+    const s = new FocusTickStore(':memory:');
+    const srv = createFocusTickServer(s);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const res = await fetch(`${url}/api/strict-mode/enable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lockType: 'schedule' }),
+      });
+      assert.equal(res.status, 400);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      s.close();
+    }
+  });
 });
