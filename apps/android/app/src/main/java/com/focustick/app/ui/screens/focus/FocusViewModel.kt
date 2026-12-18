@@ -68,11 +68,11 @@ class FocusViewModel(
         val timer = uiState.value.timer
         if (!timer.running) return
         val action = if (timer.paused) PomodoroService.ACTION_RESUME else PomodoroService.ACTION_PAUSE
-        context.startService(Intent(context, PomodoroService.class.java).setAction(action))
+        context.startService(Intent(context, PomodoroService::class.java).setAction(action))
     }
 
     fun stopSession(context: Context) {
-        context.startService(Intent(context, PomodoroService.class.java).setAction(PomodoroService.ACTION_STOP))
+        context.startService(Intent(context, PomodoroService::class.java).setAction(PomodoroService.ACTION_STOP))
     }
 
     fun setPresetMinutes(workMinutes: Int) {
