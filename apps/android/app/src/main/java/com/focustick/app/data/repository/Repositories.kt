@@ -437,7 +437,9 @@ class SyncRepository(private val taskRepository: TaskRepository) {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(body)
             val taskArr = root.optJSONArray("tasks") ?: JSONArray()
-            var count = 0
+            val localById = taskRepository.getAll().associateBy { it.id }
+            val remoteById = mutableMapOf<String, TaskItem>()
+            var pulled = 0
             for (i in 0 until taskArr.length()) {
                 val obj = taskArr.getJSONObject(i)
                 val id = obj.optString("id")
@@ -455,12 +457,55 @@ class SyncRepository(private val taskRepository: TaskRepository) {
                     createdAt = obj.optString("createdAt", Instant.now().toString()),
                     updatedAt = obj.optString("updatedAt", Instant.now().toString())
                 )
-                taskRepository.addOrUpdate(remote)
-                count++
+                remoteById[id] = remote
+                val local = localById[id]
+                if (local == null || remote.updatedAt >= local.updatedAt) {
+                    taskRepository.addOrUpdate(remote)
+                    pulled++
+                }
             }
-            SyncResult.Success(count)
+            // Push local tasks missing on server or strictly newer than remote
+            var pushed = 0
+            for (local in localById.values) {
+                val remote = remoteById[local.id]
+                if (remote == null || local.updatedAt > remote.updatedAt) {
+                    if (pushTask(cleanUrl, local, existsRemotely = remote != null)) {
+                        pushed++
+                    }
+                }
+            }
+            SyncResult.Success(pulled + pushed)
         } catch (e: Exception) {
             SyncResult.Error(e.message ?: "Offline")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun pushTask(baseUrl: String, task: TaskItem, existsRemotely: Boolean): Boolean {
+        var conn: HttpURLConnection? = null
+        return try {
+            val endpoint = if (existsRemotely) "$baseUrl/api/tasks/${task.id}" else "$baseUrl/api/tasks"
+            val method = if (existsRemotely) "PATCH" else "POST"
+            val payload = JSONObject().apply {
+                put("title", task.title)
+                put("notes", task.notes)
+                put("priority", task.priority.coerceIn(0, 3))
+                put("durationMinutes", task.durationMinutes.coerceIn(5, 1440))
+                put("constantReminder", task.constantReminder)
+                if (task.dueAt != null) put("dueAt", task.dueAt)
+            }.toString()
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3000
+                readTimeout = 3000
+                requestMethod = method
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            conn.outputStream.bufferedWriter().use { it.write(payload) }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
         } finally {
             conn?.disconnect()
         }

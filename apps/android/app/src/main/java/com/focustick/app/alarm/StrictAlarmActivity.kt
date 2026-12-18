@@ -1,7 +1,10 @@
 package com.focustick.app.alarm
 
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,8 +30,20 @@ import com.focustick.app.ui.theme.FocusTickTheme
 import kotlin.random.Random
 
 class StrictAlarmActivity : ComponentActivity() {
+    private var toneGenerator: ToneGenerator? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Block back button until puzzle is solved
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = Unit
+        })
+
+        runCatching {
+            toneGenerator = ToneGenerator(AudioManager.STREAM_ALARM, 85)
+            toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 60_000)
+        }
+
         val a = Random.nextInt(15, 40)
         val b = Random.nextInt(12, 29)
         val expected = (a * b + 11).toString()
@@ -78,6 +93,7 @@ class StrictAlarmActivity : ComponentActivity() {
                         Spacer(Modifier.height(16.dp))
                         Button(onClick = {
                             if (answer.trim() == expected) {
+                                stopTone()
                                 finish()
                             } else {
                                 error = true
@@ -89,5 +105,18 @@ class StrictAlarmActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun stopTone() {
+        runCatching {
+            toneGenerator?.stopTone()
+            toneGenerator?.release()
+        }
+        toneGenerator = null
+    }
+
+    override fun onDestroy() {
+        stopTone()
+        super.onDestroy()
     }
 }

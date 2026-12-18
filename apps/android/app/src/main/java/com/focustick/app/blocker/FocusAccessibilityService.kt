@@ -5,6 +5,7 @@ import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.focustick.app.domain.BlockMode
+import com.focustick.app.domain.BlockRuleEvaluator
 import com.focustick.app.domain.BlockRuleType
 import com.focustick.app.service.FocusRuntimeState
 
@@ -46,20 +47,22 @@ class FocusAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. Browser URL & Keyword Blocker
+        // 3. Browser URL (exact domain match) & Keyword (only scan page text when KEYWORD/ADULT rules exist)
         if (isBrowserPackage(pkg) && root != null) {
             val urlText = extractBrowserUrl(root) ?: ""
-            val pageText = extractVisibleTextSample(root)
-            for (rule in rules) {
-                if (!rule.enabled) continue
-                if (rule.mode == BlockMode.POMODORO_ONLY && !FocusRuntimeState.pomodoroActive) continue
-                if (rule.type == BlockRuleType.WEBSITE || rule.type == BlockRuleType.ADULT_CONTENT || rule.type == BlockRuleType.KEYWORD) {
-                    val hay = "$urlText $pageText".lowercase()
-                    if (rule.targets.any { it.isNotBlank() && hay.contains(it.lowercase()) }) {
-                        enforceBlock("Blocked by ${rule.name}", urlText.ifBlank { pkg })
-                        return
-                    }
-                }
+            val hasKeywordRules = rules.any {
+                it.enabled && (it.type == BlockRuleType.KEYWORD || it.type == BlockRuleType.ADULT_CONTENT)
+            }
+            val pageText = if (hasKeywordRules) extractVisibleTextSample(root) else ""
+            val matched = BlockRuleEvaluator.shouldBlockBrowser(
+                rules = rules,
+                urlText = urlText,
+                pageText = pageText,
+                pomodoroActive = FocusRuntimeState.pomodoroActive
+            )
+            if (matched != null) {
+                enforceBlock("Blocked by ${matched.name}", urlText.ifBlank { pkg })
+                return
             }
         }
 
@@ -77,6 +80,7 @@ class FocusAccessibilityService : AccessibilityService() {
             val shouldBlock = when (rule.mode) {
                 BlockMode.ALWAYS -> true
                 BlockMode.POMODORO_ONLY -> FocusRuntimeState.pomodoroActive
+                BlockMode.SCHEDULE -> BlockRuleEvaluator.isWithinSchedule(rule)
                 BlockMode.DAILY_LIMIT -> (usageMap[pkg]?.minutesToday ?: 0) >= rule.dailyLimitMinutes
                 BlockMode.LAUNCH_LIMIT -> (usageMap[pkg]?.launchesToday ?: 0) >= rule.launchLimitCount
                 else -> false
@@ -144,7 +148,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val stack = ArrayDeque<AccessibilityNodeInfo>()
         stack.add(root)
         var visited = 0
-        while (stack.isNotEmpty() && visited < 120) {
+        while (stack.isNotEmpty() && visited < 350) {
             val node = stack.removeFirst()
             visited++
             val vid = node.viewIdResourceName?.lowercase() ?: ""
@@ -166,7 +170,7 @@ class FocusAccessibilityService : AccessibilityService() {
         val stack = ArrayDeque<AccessibilityNodeInfo>()
         stack.add(root)
         var visited = 0
-        while (stack.isNotEmpty() && visited < 80) {
+        while (stack.isNotEmpty() && visited < 250) {
             val node = stack.removeFirst()
             visited++
             node.text?.let { sb.append(it).append(' ') }

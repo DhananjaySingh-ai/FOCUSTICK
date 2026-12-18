@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as FocusTickApp).container
+        val initialTab = intent.getIntExtra("start_tab", 0).coerceIn(0, 4)
 
         setContent {
             val settings by container.settingsStore.settings.collectAsStateWithLifecycle(
@@ -53,7 +54,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 dynamicColor = settings.dynamicColor
             ) {
-                FocusTickRoot(container, settings.syncServerUrl)
+                FocusTickRoot(container, settings.syncServerUrl, initialTab)
             }
         }
     }
@@ -62,9 +63,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FocusTickRoot(
     container: com.focustick.app.di.AppContainer,
-    syncServerUrl: String
+    syncServerUrl: String,
+    initialTab: Int = 0
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab) }
 
     val tasksVm: TasksViewModel = viewModel(
         factory = TasksViewModel.factory(container.taskRepository, container.syncRepository)
@@ -76,7 +78,11 @@ private fun FocusTickRoot(
         factory = FocusViewModel.factory(container.focusRepository, container.settingsStore)
     )
     val blockerVm: BlockerViewModel = viewModel(
-        factory = BlockerViewModel.factory(container.blockRuleRepository, container.settingsStore)
+        factory = BlockerViewModel.factory(
+            container.blockRuleRepository,
+            container.settingsStore,
+            container.usageRepository
+        )
     )
     val settingsVm: SettingsViewModel = viewModel(
         factory = SettingsViewModel.factory(container.settingsStore)
