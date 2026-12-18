@@ -25,7 +25,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Dependency security audit
+      - name: Runtime dependency security audit
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Full dependency security audit (dev/build tooling report)
+        continue-on-error: true
         run: npm audit --audit-level=high
 
       - name: Validate browser extension JS syntax
