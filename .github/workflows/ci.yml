@@ -12,14 +12,17 @@ permissions:
 jobs:
   verify-node-and-extension:
     runs-on: windows-latest
+    strategy:
+      matrix:
+        node-version: ['22', '24']
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: ${{ matrix.node-version }}
           cache: 'npm'
 
       - name: Install dependencies
@@ -32,20 +35,20 @@ jobs:
         continue-on-error: true
         run: npm audit --audit-level=high
 
-      - name: Validate browser extension JS syntax
+      - name: Lint / Syntax checks (extension JS & strict TS checks)
         shell: pwsh
         run: |
           node --check apps/extension/background.js
           node --check apps/extension/content.js
           node --check apps/extension/popup.js
           node --check apps/extension/blocked.js
+          npm run typecheck
 
-      - name: Build & Typecheck all TypeScript packages
+      - name: Build all TypeScript packages
         run: |
           npm run build --workspace=packages/core
           npm run build --workspace=apps/server
           npm run build --workspace=apps/desktop
-          npm run typecheck
 
       - name: Run unit, integration & security regression tests
         run: npm test
