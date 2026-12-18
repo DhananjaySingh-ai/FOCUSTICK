@@ -11,6 +11,17 @@ class PayloadTooLargeError extends Error {
   }
 }
 
+function isAllowedHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const match = /^(127\.0\.0\.1|localhost)(?::(\d{1,5}))?$/i.exec(hostHeader.trim());
+  if (!match) return false;
+  if (match[2] !== undefined) {
+    const port = Number(match[2]);
+    return port >= 1 && port <= 65535;
+  }
+  return true;
+}
+
 function isAllowedOrigin(origin: string | undefined, secFetchSite: string | undefined): boolean {
   if (!origin) return true; // Local CLI, Android, curl, Electron main
   if (origin === 'null') {
@@ -100,6 +111,12 @@ async function readBody<T = Record<string, unknown>>(req: IncomingMessage): Prom
 
 export function createFocusTickServer(store: FocusTickStore): http.Server {
   return http.createServer(async (req, res) => {
+    const hostHeader = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+    if (!isAllowedHost(hostHeader)) {
+      sendJson(res, 403, { error: 'Forbidden host header' }, undefined, false);
+      return;
+    }
+
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
     const secFetchSite =
       typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'] : undefined;

@@ -336,4 +336,25 @@ describe('FocusTick server API', () => {
       s.close();
     }
   });
+
+  it('rejects requests with non-loopback Host headers (DNS rebinding protection)', async () => {
+    const net = await import('node:net');
+    const addr = server.address() as AddressInfo;
+    const rawResponse = await new Promise<string>((resolve, reject) => {
+      const sock = net.createConnection({ host: '127.0.0.1', port: addr.port }, () => {
+        sock.write(`GET /api/snapshot HTTP/1.1\r\nHost: evil.attacker.example:${addr.port}\r\nConnection: close\r\n\r\n`);
+      });
+      let data = '';
+      sock.on('data', (chunk) => {
+        data += chunk.toString('utf8');
+      });
+      sock.on('end', () => resolve(data));
+      sock.on('error', reject);
+    });
+    assert.match(rawResponse, /^HTTP\/1\.1 403 /);
+
+    // Valid loopback Host header with port must succeed
+    const okRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(okRes.status, 200);
+  });
 });
