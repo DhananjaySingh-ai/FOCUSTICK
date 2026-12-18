@@ -37,9 +37,15 @@ object AlarmScheduler {
         }
     }
 
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return am.canScheduleExactAlarms()
+    }
+
     private fun scheduleNext(context: Context, hour: Int, minute: Int) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+        if (!canScheduleExactAlarms(context)) {
             return
         }
         val cal = Calendar.getInstance().apply {

@@ -34,6 +34,8 @@
     <string name="alarm_schedule_title">Strict Morning Alarm</string>
     <string name="alarm_schedule_enabled">Alarm enabled for %1$02d:%2$02d</string>
     <string name="alarm_schedule_disabled">Alarm disabled</string>
+    <string name="alarm_exact_perm_btn">Allow Exact Alarms</string>
+    <string name="alarm_exact_perm_hint">Android 12+ requires Alarms &amp; Reminders permission to ring on time.</string>
     <string name="blocker_add_rule">Add Rule</string>
     <string name="blocker_rule_name">Rule name</string>
     <string name="blocker_rule_targets">Targets (comma-separated)</string>

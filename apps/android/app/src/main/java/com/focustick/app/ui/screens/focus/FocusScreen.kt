@@ -1,5 +1,9 @@
 package com.focustick.app.ui.screens.focus
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -23,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +42,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.focustick.app.R
 import com.focustick.app.alarm.AlarmScheduler
@@ -61,9 +69,24 @@ fun FocusScreen(viewModel: FocusViewModel) {
         label = "focus_ring"
     )
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     var alarmEnabled by remember { mutableStateOf(AlarmScheduler.isEnabled(context)) }
     var alarmHour by remember { mutableIntStateOf(AlarmScheduler.getHour(context)) }
     var alarmMinute by remember { mutableIntStateOf(AlarmScheduler.getMinute(context)) }
+    var canExactAlarm by remember { mutableStateOf(AlarmScheduler.canScheduleExactAlarms(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canExactAlarm = AlarmScheduler.canScheduleExactAlarms(context)
+                if (canExactAlarm && alarmEnabled) {
+                    AlarmScheduler.rescheduleIfEnabled(context)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
@@ -210,6 +233,21 @@ fun FocusScreen(viewModel: FocusViewModel) {
                             AlarmScheduler.saveAlarm(context, checked, alarmHour, alarmMinute)
                         }
                     )
+                }
+                if (!canExactAlarm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Text(
+                        text = stringResource(R.string.alarm_exact_perm_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    OutlinedButton(onClick = {
+                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
+                    }) {
+                        Text(stringResource(R.string.alarm_exact_perm_btn))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(6 to 0, 7 to 0, 8 to 30).forEach { (h, m) ->
