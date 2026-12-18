@@ -329,6 +329,7 @@ export class FocusTickStore {
         this.state = createDefaultSnapshot();
         this.persist();
       }
+      this.pruneOldUsageEntries();
     } else if (!isMemory) {
       this.jsonFilePath = dbPath.endsWith('.json') ? dbPath : `${dbPath}.json`;
       if (fs.existsSync(this.jsonFilePath)) {
@@ -1076,6 +1077,17 @@ export class FocusTickStore {
     return this.state.strictMode;
   }
 
+  pruneOldUsageEntries(maxAgeDays = 90): number {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - Math.max(1, Math.floor(maxAgeDays)));
+    const cutoffKey = formatDateKey(cutoff);
+    const before = this.state.usageEntries.length;
+    this.state.usageEntries = this.state.usageEntries.filter((u) => u.date >= cutoffKey);
+    const removed = before - this.state.usageEntries.length;
+    if (removed > 0) this.persist();
+    return removed;
+  }
+
   // --- Usage & Evaluation ---
   recordUsage(input: {
     platform: UsageEntry['platform'];
@@ -1128,6 +1140,7 @@ export class FocusTickStore {
         updatedAt: nowIso,
       };
       this.state.usageEntries.push(entry);
+      this.pruneOldUsageEntries();
     }
     entry.activeSeconds += addSeconds;
     entry.launches += addLaunches;

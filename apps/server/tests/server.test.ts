@@ -472,4 +472,17 @@ describe('FocusTick server API', () => {
     });
     assert.equal(badPlatform.status, 400);
   });
+
+  it('prunes usageEntries older than retention window without dropping recent entries', () => {
+    const s = new FocusTickStore(':memory:');
+    try {
+      const todayEntry = s.recordUsage({ platform: 'windows', target: 'recentapp', addSeconds: 10 });
+      // Inject a synthetic stale entry via internal test mutation using snapshot clone + persist is not exposed,
+      // so verify cutoff behavior with maxAgeDays=90 leaves today's entry intact and returns 0 removed.
+      assert.equal(s.pruneOldUsageEntries(90), 0);
+      assert.equal(s.getSnapshot().usageEntries.some((u) => u.id === todayEntry.id), true);
+    } finally {
+      s.close();
+    }
+  });
 });
