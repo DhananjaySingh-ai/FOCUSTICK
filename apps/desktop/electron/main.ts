@@ -88,11 +88,20 @@ app.whenReady().then(() => {
   });
   blockerService.start(5000);
 
-  ipcMain.handle('focustick:list-processes', async () => {
+  function isMainWindowSender(event: Electron.IpcMainInvokeEvent): boolean {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    return event.senderFrame === mainWindow.webContents.mainFrame;
+  }
+
+  ipcMain.handle('focustick:list-processes', async (event) => {
+    if (!isMainWindowSender(event)) return [];
     return blockerService ? blockerService.listWindowedProcesses() : [];
   });
 
-  ipcMain.handle('focustick:sync-hosts', async (_event, enabled: unknown) => {
+  ipcMain.handle('focustick:sync-hosts', async (event, enabled: unknown) => {
+    if (!isMainWindowSender(event)) {
+      return { ok: false, message: 'Unauthorized IPC sender' };
+    }
     if (!store) return { ok: false, message: 'Store not initialized' };
     if (typeof enabled !== 'boolean') return { ok: false, message: 'Invalid enabled flag' };
     const snap = store.getSnapshot();
@@ -102,11 +111,15 @@ app.whenReady().then(() => {
         message: 'Strict Mode is active: cannot disable or clear Windows hosts blocking until unlocked.',
       };
     }
-    store.updateSettings({ hostsBlockingEnabled: enabled });
-    return syncWindowsHostsFile(snap.blockRules, enabled);
+    const result = syncWindowsHostsFile(snap.blockRules, enabled);
+    if (result.ok) {
+      store.updateSettings({ hostsBlockingEnabled: enabled });
+    }
+    return result;
   });
 
-  ipcMain.handle('focustick:notify', async (_event, payload: unknown) => {
+  ipcMain.handle('focustick:notify', async (event, payload: unknown) => {
+    if (!isMainWindowSender(event)) return false;
     if (!payload || typeof payload !== 'object') return false;
     const p = payload as { title?: unknown; body?: unknown; bringToFront?: unknown };
     const title = typeof p.title === 'string' ? p.title.slice(0, 120) : 'FocusTick';
