@@ -140,13 +140,19 @@ export function BlockerView({
   }
 
   async function refreshProcesses() {
-    if (!window.focusTickDesktop) return;
+    if (!window.focusTickDesktop) {
+      setErrorMsg('Running process picker is available in the FocusTick Windows Desktop app (not web preview).');
+      return;
+    }
     const list = await window.focusTickDesktop.listProcesses();
     setProcesses(list);
   }
 
   async function handleSyncHosts(enable: boolean) {
-    if (!window.focusTickDesktop) return;
+    if (!window.focusTickDesktop) {
+      setHostsMessage('Windows hosts file blocking is available in the FocusTick Windows Desktop app (not web preview).');
+      return;
+    }
     const res = await window.focusTickDesktop.syncHosts(enable);
     setHostsMessage(res.message);
   }

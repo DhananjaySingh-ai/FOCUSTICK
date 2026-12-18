@@ -135,6 +135,23 @@ export interface UsageEntry {
   updatedAt: string;
 }
 
+export type AlarmSound = 'chime' | 'bell' | 'pulse' | 'strict';
+export type AlarmChallengeType = 'none' | 'math' | 'typing';
+
+export interface AlarmItem {
+  id: string;
+  label: string;
+  time: string; // HH:mm
+  days: number[]; // 0 (Sun) - 6 (Sat); empty = one-shot
+  enabled: boolean;
+  sound: AlarmSound;
+  challengeType: AlarmChallengeType;
+  snoozeMinutes: number;
+  snoozedUntil: string | null;
+  lastTriggeredDate: string | null; // YYYY-MM-DD
+  createdAt: string;
+}
+
 export interface AppSettings {
   pomodoroWorkMinutes: number;
   pomodoroBreakMinutes: number;
@@ -143,12 +160,17 @@ export interface AppSettings {
   processBlockingEnabled: boolean;
   defaultNoisePreset: NoisePreset;
   syncServerUrl: string;
+  notificationsEnabled: boolean;
+  taskRemindersEnabled: boolean;
+  habitRemindersEnabled: boolean;
+  alarmSoundEnabled: boolean;
 }
 
 export interface FocusTickSnapshot {
   lists: TaskList[];
   tasks: TaskItem[];
   habits: HabitItem[];
+  alarms: AlarmItem[];
   pomodoroSessions: PomodoroSession[];
   blockRules: BlockRule[];
   strictMode: StrictModeState;

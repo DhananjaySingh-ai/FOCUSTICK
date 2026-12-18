@@ -5,11 +5,14 @@ import {
   calculateHabitStats,
   computeNextDueDate,
   evaluateBlockRules,
+  formatNextAlarmTime,
   generateChallengeCode,
+  isAlarmDue,
   isStrictModeLocked,
   isValidHostname,
   isWithinSchedule,
   formatDateKey,
+  type AlarmItem,
   type BlockRule,
   type HabitItem,
   type StrictModeState,
@@ -506,5 +509,46 @@ describe('block rule evaluator & strict mode', () => {
     assert.equal(new Date(noon.dueAt!).getHours(), 12);
     assert.equal(noon.durationMinutes, 5);
     assert.equal(noon.title, 'Lunch 日本語タスク');
+  });
+
+  it('evaluates alarm schedules, snooze expiration, same-day deduplication, and next-trigger labels', () => {
+    const fridayMorning = new Date('2026-12-18T07:00:15');
+    const alarm: AlarmItem = {
+      id: 'a1',
+      label: 'Morning Focus',
+      time: '07:00',
+      days: [1, 2, 3, 4, 5], // weekdays
+      enabled: true,
+      sound: 'strict',
+      challengeType: 'math',
+      snoozeMinutes: 5,
+      snoozedUntil: null,
+      lastTriggeredDate: null,
+      createdAt: fridayMorning.toISOString(),
+    };
+
+    assert.equal(isAlarmDue(alarm, fridayMorning), true);
+    assert.equal(isAlarmDue({ ...alarm, enabled: false }, fridayMorning), false);
+    assert.equal(isAlarmDue({ ...alarm, days: [0, 6] }, fridayMorning), false);
+    assert.equal(isAlarmDue({ ...alarm, lastTriggeredDate: '2026-12-18' }, fridayMorning), false);
+
+    // Snoozed into future -> not due yet; snoozed in past -> due even if same-day already triggered
+    const snoozedFuture = new Date('2026-12-18T07:05:00').toISOString();
+    assert.equal(
+      isAlarmDue({ ...alarm, lastTriggeredDate: '2026-12-18', snoozedUntil: snoozedFuture }, fridayMorning),
+      false
+    );
+    const snoozedNow = new Date('2026-12-18T07:00:00').toISOString();
+    assert.equal(
+      isAlarmDue({ ...alarm, lastTriggeredDate: '2026-12-18', snoozedUntil: snoozedNow }, fridayMorning),
+      true
+    );
+
+    assert.equal(formatNextAlarmTime({ ...alarm, enabled: false }, fridayMorning), 'Off');
+    assert.equal(formatNextAlarmTime({ ...alarm, snoozedUntil: snoozedFuture }, fridayMorning), 'Snoozed • 5m left');
+    assert.equal(
+      formatNextAlarmTime({ ...alarm, lastTriggeredDate: '2026-12-18' }, fridayMorning),
+      'Mon at 07:00'
+    );
   });
 });

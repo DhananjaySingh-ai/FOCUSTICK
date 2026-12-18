@@ -1,4 +1,4 @@
-import type { NoisePreset } from '@focustick/core';
+import type { AlarmSound, NoisePreset } from '@focustick/core';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -6,14 +6,20 @@ class SoundEngine {
   private gainNode: GainNode | null = null;
   private alarmTimer: number | null = null;
 
-  private ensureContext(): AudioContext {
-    if (!this.ctx) {
-      this.ctx = new AudioContext();
+  private ensureContext(): AudioContext | null {
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
-    return this.ctx;
   }
 
   startWhiteNoise(preset: NoisePreset, volume = 0.25): void {
@@ -21,6 +27,7 @@ class SoundEngine {
     if (preset === 'none') return;
 
     const ctx = this.ensureContext();
+    if (!ctx) return;
     const bufferSize = ctx.sampleRate * 2;
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const output = buffer.getChannelData(0);
@@ -79,24 +86,104 @@ class SoundEngine {
   }
 
   playBeep(): void {
-    const ctx = this.ensureContext();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(740, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.25);
-    gain.gain.setValueAtTime(0.18, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.45);
+    this.playAlarmTone('chime');
   }
 
-  startAlarmLoop(): void {
-    if (this.alarmTimer !== null) return;
-    this.playBeep();
-    this.alarmTimer = window.setInterval(() => this.playBeep(), 1800);
+  playNotificationChime(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [587.33, 880]; // D5 -> A5 gentle chime
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.001, now + i * 0.11);
+      gain.gain.linearRampToValueAtTime(0.11, now + i * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.36);
+    });
+  }
+
+  playAlarmTone(sound: AlarmSound = 'strict'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (sound === 'chime') {
+      [523.25, 659.25, 783.99].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.12);
+        gain.gain.linearRampToValueAtTime(0.16, now + idx * 0.12 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.55);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.12);
+        osc.stop(now + idx * 0.12 + 0.56);
+      });
+      return;
+    }
+
+    if (sound === 'bell') {
+      [880, 1760].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(idx === 0 ? 0.18 : 0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.88);
+      });
+      return;
+    }
+
+    if (sound === 'pulse') {
+      for (let i = 0; i < 3; i += 1) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(780, now + i * 0.18);
+        gain.gain.setValueAtTime(0.001, now + i * 0.18);
+        gain.gain.linearRampToValueAtTime(0.08, now + i * 0.18 + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.18 + 0.12);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.18);
+        osc.stop(now + i * 0.18 + 0.13);
+      }
+      return;
+    }
+
+    // strict (urgent dual sweep)
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(1040, now + 0.25);
+    osc.frequency.exponentialRampToValueAtTime(660, now + 0.5);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.56);
+  }
+
+  startAlarmLoop(sound: AlarmSound = 'strict'): void {
+    this.stopAlarmLoop();
+    this.playAlarmTone(sound);
+    const interval = sound === 'strict' ? 1100 : sound === 'pulse' ? 1300 : 1800;
+    this.alarmTimer = window.setInterval(() => this.playAlarmTone(sound), interval);
   }
 
   stopAlarmLoop(): void {

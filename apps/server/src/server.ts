@@ -253,6 +253,60 @@ export function createFocusTickServer(store: FocusTickStore): http.Server {
         return;
       }
 
+      // Alarms
+      if (method === 'POST' && pathname === '/api/alarms') {
+        const body = await readBody<Record<string, unknown>>(req);
+        sendJson(res, 201, store.createAlarm(body), origin, allowedOrigin);
+        return;
+      }
+
+      if (method === 'PATCH' && pathname.startsWith('/api/alarms/')) {
+        const id = decodeId(pathname.slice('/api/alarms/'.length));
+        const body = await readBody<Record<string, unknown>>(req);
+        const alarm = store.updateAlarm(id, body);
+        if (!alarm) {
+          sendJson(res, 404, { error: 'Alarm not found' }, origin, allowedOrigin);
+          return;
+        }
+        sendJson(res, 200, alarm, origin, allowedOrigin);
+        return;
+      }
+
+      if (method === 'POST' && pathname.endsWith('/snooze') && pathname.startsWith('/api/alarms/')) {
+        const id = decodeId(pathname.slice('/api/alarms/'.length, -'/snooze'.length));
+        const alarm = store.snoozeAlarm(id);
+        if (!alarm) {
+          sendJson(res, 404, { error: 'Alarm not found' }, origin, allowedOrigin);
+          return;
+        }
+        sendJson(res, 200, alarm, origin, allowedOrigin);
+        return;
+      }
+
+      if (method === 'POST' && pathname.endsWith('/dismiss') && pathname.startsWith('/api/alarms/')) {
+        const id = decodeId(pathname.slice('/api/alarms/'.length, -'/dismiss'.length));
+        const alarm = store.dismissAlarm(id);
+        if (!alarm) {
+          sendJson(res, 404, { error: 'Alarm not found' }, origin, allowedOrigin);
+          return;
+        }
+        sendJson(res, 200, alarm, origin, allowedOrigin);
+        return;
+      }
+
+      if (method === 'DELETE' && pathname.startsWith('/api/alarms/')) {
+        const id = decodeId(pathname.slice('/api/alarms/'.length));
+        const deleted = store.deleteAlarm(id);
+        sendJson(
+          res,
+          deleted ? 200 : 404,
+          deleted ? { ok: true } : { ok: false, error: 'Alarm not found' },
+          origin,
+          allowedOrigin
+        );
+        return;
+      }
+
       // Pomodoro
       if (method === 'POST' && pathname === '/api/pomodoro/start') {
         const body = await readBody<Parameters<FocusTickStore['startPomodoro']>[0]>(req);

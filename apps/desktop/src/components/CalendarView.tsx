@@ -25,7 +25,11 @@ export function CalendarView({ tasks, onScheduleTask, onToggleTask }: CalendarVi
   const selectedDateKey = formatDateKey(selectedDate);
 
   const dayTasks = useMemo(() => {
-    return tasks.filter((t) => t.dueAt && formatDateKey(new Date(t.dueAt)) === selectedDateKey);
+    return tasks.filter((t) => {
+      if (!t.dueAt) return false;
+      const d = new Date(t.dueAt);
+      return !Number.isNaN(d.getTime()) && formatDateKey(d) === selectedDateKey;
+    });
   }, [tasks, selectedDateKey]);
 
   const weekDays = useMemo(() => {
@@ -223,7 +227,11 @@ export function CalendarView({ tasks, onScheduleTask, onToggleTask }: CalendarVi
           {weekDays.map((day) => {
             const key = formatDateKey(day);
             const isToday = key === todayKey;
-            const list = tasks.filter((t) => t.dueAt && formatDateKey(new Date(t.dueAt)) === key);
+            const list = tasks.filter((t) => {
+              if (!t.dueAt) return false;
+              const d = new Date(t.dueAt);
+              return !Number.isNaN(d.getTime()) && formatDateKey(d) === key;
+            });
             return (
               <div
                 key={key}
@@ -312,7 +320,11 @@ export function CalendarView({ tasks, onScheduleTask, onToggleTask }: CalendarVi
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 8 }}>
             {monthDays.map((day) => {
               const key = formatDateKey(day);
-              const count = tasks.filter((t) => t.dueAt && formatDateKey(new Date(t.dueAt)) === key).length;
+              const count = tasks.filter((t) => {
+                if (!t.dueAt) return false;
+                const d = new Date(t.dueAt);
+                return !Number.isNaN(d.getTime()) && formatDateKey(d) === key;
+              }).length;
               const isCurrentMonth = day.getMonth() === selectedDate.getMonth();
               const isToday = key === todayKey;
               return (

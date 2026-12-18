@@ -10,6 +10,9 @@ import {
   isValidHostname,
   normalizeTarget,
   parseNaturalTaskInput,
+  type AlarmChallengeType,
+  type AlarmItem,
+  type AlarmSound,
   type AppSettings,
   type BlockMode,
   type BlockRule,
@@ -68,6 +71,8 @@ const VALID_PLATFORMS = new Set<Platform>(['windows', 'android', 'extension', 'a
 const VALID_USAGE_PLATFORMS = new Set<UsageEntry['platform']>(['windows', 'android', 'extension']);
 const VALID_USAGE_CATEGORIES = new Set<UsageEntry['category']>(['productive', 'neutral', 'distracting']);
 const VALID_NOISE_PRESETS = new Set<NoisePreset>(['none', 'rain', 'brown', 'forest', 'cafe']);
+const VALID_ALARM_SOUNDS = new Set<AlarmSound>(['chime', 'bell', 'pulse', 'strict']);
+const VALID_ALARM_CHALLENGES = new Set<AlarmChallengeType>(['none', 'math', 'typing']);
 const VALID_BLOCK_TYPES = new Set<BlockTargetType>(['app', 'website', 'shorts_reels', 'keyword', 'adult_content']);
 const VALID_BLOCK_MODES = new Set<BlockMode>([
   'always',
@@ -234,6 +239,7 @@ function createDefaultSnapshot(): FocusTickSnapshot {
         archived: false,
       },
     ],
+    alarms: [],
     pomodoroSessions: [],
     blockRules: [
       {
@@ -292,6 +298,10 @@ function createDefaultSnapshot(): FocusTickSnapshot {
       processBlockingEnabled: true,
       defaultNoisePreset: 'rain',
       syncServerUrl: 'http://127.0.0.1:47821',
+      notificationsEnabled: true,
+      taskRemindersEnabled: true,
+      habitRemindersEnabled: true,
+      alarmSoundEnabled: true,
     },
     updatedAt: now,
   };
@@ -325,6 +335,7 @@ export class FocusTickStore {
         | undefined;
       if (row) {
         this.state = JSON.parse(row.payload) as FocusTickSnapshot;
+        this.migrateState();
       } else {
         this.state = createDefaultSnapshot();
         this.persist();
@@ -334,6 +345,7 @@ export class FocusTickStore {
       this.jsonFilePath = dbPath.endsWith('.json') ? dbPath : `${dbPath}.json`;
       if (fs.existsSync(this.jsonFilePath)) {
         this.state = JSON.parse(fs.readFileSync(this.jsonFilePath, 'utf8')) as FocusTickSnapshot;
+        this.migrateState();
       } else {
         this.state = createDefaultSnapshot();
         this.persist();
@@ -341,6 +353,17 @@ export class FocusTickStore {
     } else {
       this.state = createDefaultSnapshot();
     }
+  }
+
+  private migrateState(): void {
+    if (!Array.isArray(this.state.alarms)) {
+      this.state.alarms = [];
+    }
+    const s = this.state.settings as Partial<AppSettings>;
+    if (s.notificationsEnabled === undefined) s.notificationsEnabled = true;
+    if (s.taskRemindersEnabled === undefined) s.taskRemindersEnabled = true;
+    if (s.habitRemindersEnabled === undefined) s.habitRemindersEnabled = true;
+    if (s.alarmSoundEnabled === undefined) s.alarmSoundEnabled = true;
   }
 
   private persist(): void {
@@ -680,6 +703,145 @@ export class FocusTickStore {
     const before = this.state.habits.length;
     this.state.habits = this.state.habits.filter((h) => h.id !== id);
     if (this.state.habits.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  // --- Alarms ---
+  createAlarm(input: Record<string, unknown>): AlarmItem {
+    const label = assertString(input?.label ?? 'Focus Alarm', 'Alarm label', 120);
+    if (!isValidTimeHHMM(input?.time)) {
+      throw new ValidationError('Alarm time must be HH:mm');
+    }
+    const rawDays = input.days ?? [];
+    if (!Array.isArray(rawDays)) {
+      throw new ValidationError('days must be an array of weekday integers (0-6)');
+    }
+    const days = Array.from(
+      new Set(rawDays.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6))
+    ).sort();
+    const sound = (input.sound ?? 'chime') as AlarmSound;
+    if (!VALID_ALARM_SOUNDS.has(sound)) {
+      throw new ValidationError('Invalid alarm sound');
+    }
+    const challengeType = (input.challengeType ?? 'none') as AlarmChallengeType;
+    if (!VALID_ALARM_CHALLENGES.has(challengeType)) {
+      throw new ValidationError('Invalid alarm challengeType');
+    }
+    const snoozeMinutes =
+      input.snoozeMinutes !== undefined
+        ? Math.round(assertFiniteNumber(input.snoozeMinutes, 'snoozeMinutes', 1, 60))
+        : 5;
+
+    const alarm: AlarmItem = {
+      id: randomUUID(),
+      label,
+      time: input.time,
+      days,
+      enabled: input.enabled !== undefined ? Boolean(input.enabled) : true,
+      sound,
+      challengeType,
+      snoozeMinutes,
+      snoozedUntil: null,
+      lastTriggeredDate: null,
+      createdAt: new Date().toISOString(),
+    };
+    this.state.alarms.push(alarm);
+    this.persist();
+    return alarm;
+  }
+
+  updateAlarm(id: string, patch: Record<string, unknown>): AlarmItem | null {
+    const idx = this.state.alarms.findIndex((a) => a.id === id);
+    if (idx === -1) return null;
+    const existing = this.state.alarms[idx];
+
+    if (this.strictLocked() && existing.enabled && existing.challengeType !== 'none') {
+      if (
+        patch.enabled === false ||
+        ('time' in patch && patch.time !== existing.time) ||
+        ('challengeType' in patch && patch.challengeType === 'none')
+      ) {
+        throw new ValidationError(
+          'Strict Mode is active: cannot disable or weaken a challenge alarm until unlocked.',
+          423
+        );
+      }
+    }
+
+    const next: AlarmItem = { ...existing };
+    if ('label' in patch) next.label = assertString(patch.label, 'Alarm label', 120);
+    if ('time' in patch) {
+      if (!isValidTimeHHMM(patch.time)) throw new ValidationError('Alarm time must be HH:mm');
+      next.time = patch.time;
+      next.snoozedUntil = null;
+      next.lastTriggeredDate = null;
+    }
+    if ('days' in patch) {
+      if (!Array.isArray(patch.days)) throw new ValidationError('days must be an array');
+      next.days = Array.from(
+        new Set(
+          patch.days.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6)
+        )
+      ).sort();
+    }
+    if ('enabled' in patch) {
+      next.enabled = Boolean(patch.enabled);
+      if (!next.enabled) next.snoozedUntil = null;
+      else next.lastTriggeredDate = null;
+    }
+    if ('sound' in patch) {
+      if (!VALID_ALARM_SOUNDS.has(patch.sound as AlarmSound)) {
+        throw new ValidationError('Invalid alarm sound');
+      }
+      next.sound = patch.sound as AlarmSound;
+    }
+    if ('challengeType' in patch) {
+      if (!VALID_ALARM_CHALLENGES.has(patch.challengeType as AlarmChallengeType)) {
+        throw new ValidationError('Invalid alarm challengeType');
+      }
+      next.challengeType = patch.challengeType as AlarmChallengeType;
+    }
+    if ('snoozeMinutes' in patch) {
+      next.snoozeMinutes = Math.round(assertFiniteNumber(patch.snoozeMinutes, 'snoozeMinutes', 1, 60));
+    }
+
+    this.state.alarms[idx] = next;
+    this.persist();
+    return next;
+  }
+
+  snoozeAlarm(id: string): AlarmItem | null {
+    const alarm = this.state.alarms.find((a) => a.id === id);
+    if (!alarm) return null;
+    alarm.lastTriggeredDate = formatDateKey(new Date());
+    alarm.snoozedUntil = new Date(Date.now() + alarm.snoozeMinutes * 60_000).toISOString();
+    this.persist();
+    return alarm;
+  }
+
+  dismissAlarm(id: string): AlarmItem | null {
+    const alarm = this.state.alarms.find((a) => a.id === id);
+    if (!alarm) return null;
+    alarm.lastTriggeredDate = formatDateKey(new Date());
+    alarm.snoozedUntil = null;
+    if (alarm.days.length === 0) {
+      alarm.enabled = false;
+    }
+    this.persist();
+    return alarm;
+  }
+
+  deleteAlarm(id: string): boolean {
+    const existing = this.state.alarms.find((a) => a.id === id);
+    if (!existing) return false;
+    if (this.strictLocked() && existing.enabled && existing.challengeType !== 'none') {
+      throw new ValidationError(
+        'Strict Mode is active: cannot delete an enabled challenge alarm until unlocked.',
+        423
+      );
+    }
+    this.state.alarms = this.state.alarms.filter((a) => a.id !== id);
     this.persist();
     return true;
   }
@@ -1220,6 +1382,10 @@ export class FocusTickStore {
       }
       next.syncServerUrl = patch.syncServerUrl;
     }
+    if ('notificationsEnabled' in patch) next.notificationsEnabled = Boolean(patch.notificationsEnabled);
+    if ('taskRemindersEnabled' in patch) next.taskRemindersEnabled = Boolean(patch.taskRemindersEnabled);
+    if ('habitRemindersEnabled' in patch) next.habitRemindersEnabled = Boolean(patch.habitRemindersEnabled);
+    if ('alarmSoundEnabled' in patch) next.alarmSoundEnabled = Boolean(patch.alarmSoundEnabled);
     this.state.settings = next;
     this.persist();
     return this.state.settings;

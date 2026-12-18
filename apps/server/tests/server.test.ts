@@ -485,4 +485,84 @@ describe('FocusTick server API', () => {
       s.close();
     }
   });
+
+  it('supports alarm CRUD, snooze, dismiss, validation, and Strict Mode protection', async () => {
+    const s = new FocusTickStore(':memory:');
+    const srv = createFocusTickServer(s);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      // Invalid time/sound rejected
+      const badTime = await fetch(`${url}/api/alarms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: 'Bad', time: '25:99' }),
+      });
+      assert.equal(badTime.status, 400);
+
+      // Valid one-shot alarm created
+      const createRes = await fetch(`${url}/api/alarms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: 'Stand up & stretch',
+          time: '09:30',
+          days: [],
+          sound: 'chime',
+          challengeType: 'math',
+          snoozeMinutes: 5,
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const alarm = (await createRes.json()) as { id: string; enabled: boolean };
+      assert.equal(alarm.enabled, true);
+
+      // Snooze sets snoozedUntil
+      const snoozeRes = await fetch(`${url}/api/alarms/${alarm.id}/snooze`, { method: 'POST' });
+      assert.equal(snoozeRes.status, 200);
+      const snoozed = (await snoozeRes.json()) as { snoozedUntil: string | null };
+      assert.ok(snoozed.snoozedUntil);
+
+      // Strict Mode protects enabled challenge alarm from disabling/deleting
+      await fetch(`${url}/api/strict-mode/enable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lockType: 'timer', durationMinutes: 60 }),
+      });
+      const blockedDisable = await fetch(`${url}/api/alarms/${alarm.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      });
+      assert.equal(blockedDisable.status, 423);
+      const blockedDel = await fetch(`${url}/api/alarms/${alarm.id}`, { method: 'DELETE' });
+      assert.equal(blockedDel.status, 423);
+
+      // Dismiss one-shot alarm marks disabled & clears snoozedUntil
+      const dismissRes = await fetch(`${url}/api/alarms/${alarm.id}/dismiss`, { method: 'POST' });
+      assert.equal(dismissRes.status, 200);
+      const dismissed = (await dismissRes.json()) as { enabled: boolean; snoozedUntil: string | null };
+      assert.equal(dismissed.enabled, false);
+      assert.equal(dismissed.snoozedUntil, null);
+
+      // Notification settings allowlisted & saved
+      const setRes = await fetch(`${url}/api/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notificationsEnabled: true, taskRemindersEnabled: false, alarmSoundEnabled: true }),
+      });
+      assert.equal(setRes.status, 200);
+      const settings = (await setRes.json()) as { taskRemindersEnabled: boolean; notificationsEnabled: boolean };
+      assert.equal(settings.notificationsEnabled, true);
+      assert.equal(settings.taskRemindersEnabled, false);
+
+      // DELETE nonexistent returns 404 ok: false
+      const delMissing = await fetch(`${url}/api/alarms/missing`, { method: 'DELETE' });
+      assert.equal(delMissing.status, 404);
+      assert.equal(((await delMissing.json()) as { ok: boolean }).ok, false);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      s.close();
+    }
+  });
 });

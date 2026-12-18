@@ -1,4 +1,5 @@
 import type {
+  AlarmItem,
   AppSettings,
   BlockRule,
   FocusTickSnapshot,
@@ -66,6 +67,23 @@ export const api = {
     }),
   deleteHabit: (id: string) =>
     request<{ ok: boolean }>(`/api/habits/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  createAlarm: (body: {
+    label: string;
+    time: string;
+    days: number[];
+    sound: AlarmItem['sound'];
+    challengeType: AlarmItem['challengeType'];
+    snoozeMinutes: number;
+  }) => request<AlarmItem>('/api/alarms', { method: 'POST', body: JSON.stringify(body) }),
+  updateAlarm: (id: string, patch: Partial<AlarmItem>) =>
+    request<AlarmItem>(`/api/alarms/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  snoozeAlarm: (id: string) =>
+    request<AlarmItem>(`/api/alarms/${encodeURIComponent(id)}/snooze`, { method: 'POST' }),
+  dismissAlarm: (id: string) =>
+    request<AlarmItem>(`/api/alarms/${encodeURIComponent(id)}/dismiss`, { method: 'POST' }),
+  deleteAlarm: (id: string) =>
+    request<{ ok: boolean }>(`/api/alarms/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   startPomodoro: (body: Record<string, unknown>) =>
     request<PomodoroSession>('/api/pomodoro/start', { method: 'POST', body: JSON.stringify(body) }),
