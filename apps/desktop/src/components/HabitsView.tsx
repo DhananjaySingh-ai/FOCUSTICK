@@ -51,16 +51,20 @@ export function HabitsView({ habits, onCreateHabit, onCheckIn, onDeleteHabit }: 
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <input
-          type="number"
-          className="input"
-          style={{ width: 96 }}
-          min={1}
-          max={20}
-          value={targetPerDay}
-          onChange={(e) => setTargetPerDay(Number(e.target.value) || 1)}
-          title="Target per day"
-        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input
+            type="number"
+            className="input"
+            style={{ width: 72 }}
+            min={1}
+            max={20}
+            value={targetPerDay}
+            onChange={(e) => setTargetPerDay(Number(e.target.value) || 1)}
+            title="Target per day"
+            aria-label="Target per day"
+          />
+          <span className="muted-text" style={{ fontSize: '0.78rem' }}>/ day</span>
+        </div>
         <input
           type="time"
           className="input"

@@ -8,7 +8,7 @@ interface CalendarViewProps {
   onToggleTask: (taskId: string) => Promise<void>;
 }
 
-const HOURS = Array.from({ length: 16 }, (_, i) => i + 6); // 06:00 - 21:00
+const HOURS = Array.from({ length: 18 }, (_, i) => i + 6); // 06:00 - 23:00
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function CalendarView({ tasks, onScheduleTask, onToggleTask }: CalendarViewProps) {
@@ -288,7 +288,10 @@ export function CalendarView({ tasks, onScheduleTask, onToggleTask }: CalendarVi
       )}
 
       {mode === 'month' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="section-heading" style={{ padding: '0 4px', fontSize: '1.05rem' }}>
+            {selectedDate.toLocaleDateString([], { month: 'long', year: 'numeric' })}
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 8, padding: '0 4px' }}>
             {WEEKDAY_LABELS.map((label) => (
               <div

@@ -35,6 +35,30 @@ interface BlockerViewProps {
   onTestStrictAlarm: () => void;
 }
 
+const TYPE_LABELS: Record<BlockTargetType, string> = {
+  website: 'Website',
+  app: 'App',
+  shorts_reels: 'Shorts / Reels',
+  keyword: 'Keyword',
+  adult_content: 'Adult Filter',
+};
+
+const MODE_LABELS: Record<BlockMode, string> = {
+  always: 'Always',
+  schedule: 'Scheduled',
+  daily_limit: 'Daily Limit',
+  launch_limit: 'Launch Limit',
+  goal_based: 'Goal Unlock',
+  pomodoro_only: 'Pomodoro Only',
+};
+
+const PLATFORM_LABELS: Record<Platform, string> = {
+  all: 'All Platforms',
+  windows: 'Windows',
+  extension: 'Browser',
+  android: 'Android',
+};
+
 export function BlockerView({
   rules,
   strictMode,
@@ -508,9 +532,9 @@ export function BlockerView({
                 <span className={`status-dot ${rule.enabled ? 'online' : 'idle'}`} />
                 <ShieldAlert size={15} color={rule.enabled ? '#34d399' : '#64748b'} />
                 <strong style={{ fontSize: '0.92rem' }}>{rule.name}</strong>
-                <span className="chip">{rule.type}</span>
-                <span className="chip accent">{rule.mode}</span>
-                <span className="chip">{rule.platform}</span>
+                <span className="chip">{TYPE_LABELS[rule.type]}</span>
+                <span className="chip accent">{MODE_LABELS[rule.mode]}</span>
+                <span className="chip">{PLATFORM_LABELS[rule.platform]}</span>
                 {rule.strictMode && (
                   <span className="chip urgent">
                     <Lock size={10} /> Strict
