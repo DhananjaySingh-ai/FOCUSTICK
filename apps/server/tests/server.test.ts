@@ -275,4 +275,65 @@ describe('FocusTick server API', () => {
     }
     assert.equal(lastStatus, 429);
   });
+
+  it('rejects re-enabling Strict Mode or weakening an enabled strict alarm while locked', async () => {
+    const s = new FocusTickStore(':memory:');
+    const srv = createFocusTickServer(s);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      // Enable strict alarm before locking
+      const alarmRes = await fetch(`${url}/api/strict-mode/alarm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: true, time: '07:00', challengeType: 'math' }),
+      });
+      assert.equal(alarmRes.status, 200);
+
+      // Lock for 7 days
+      const enableRes = await fetch(`${url}/api/strict-mode/enable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lockType: 'timer', durationMinutes: 7 * 24 * 60, preventUninstall: true }),
+      });
+      assert.equal(enableRes.status, 200);
+      const original = (await enableRes.json()) as { lockedUntil: string; preventUninstall: boolean };
+
+      // Attempt to shorten lock to 1 minute
+      const shortenRes = await fetch(`${url}/api/strict-mode/enable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lockType: 'timer', durationMinutes: 1, preventUninstall: false }),
+      });
+      assert.equal(shortenRes.status, 423);
+
+      // Attempt to switch lock type to challenge
+      const switchRes = await fetch(`${url}/api/strict-mode/enable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lockType: 'challenge' }),
+      });
+      assert.equal(switchRes.status, 423);
+
+      // Attempt to disable enabled strict alarm during lock
+      const disableAlarm = await fetch(`${url}/api/strict-mode/alarm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      });
+      assert.equal(disableAlarm.status, 423);
+
+      // Original lockedUntil and preventUninstall must remain intact
+      const snap = (await (await fetch(`${url}/api/snapshot`)).json()) as {
+        strictMode: { lockedUntil: string; lockType: string; preventUninstall: boolean; strictAlarm: { enabled: boolean } };
+      };
+      assert.equal(snap.strictMode.lockedUntil, original.lockedUntil);
+      assert.equal(snap.strictMode.lockType, 'timer');
+      assert.equal(snap.strictMode.preventUninstall, true);
+      assert.equal(snap.strictMode.strictAlarm.enabled, true);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      s.close();
+    }
+  });
 });

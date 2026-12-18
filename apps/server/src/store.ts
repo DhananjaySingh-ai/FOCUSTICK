@@ -28,10 +28,11 @@ import {
 } from '@focustick/core';
 
 export class ValidationError extends Error {
-  readonly status = 400;
-  constructor(message: string) {
+  readonly status: number;
+  constructor(message: string, status = 400) {
     super(message);
     this.name = 'ValidationError';
+    this.status = status;
   }
 }
 
@@ -930,6 +931,9 @@ export class FocusTickStore {
     durationMinutes?: number;
     preventUninstall?: boolean;
   }): StrictModeState {
+    if (this.strictLocked()) {
+      throw new ValidationError('Strict Mode is already active', 423);
+    }
     if (!['timer', 'challenge', 'schedule'].includes(input?.lockType)) {
       throw new ValidationError('Invalid strict mode lockType');
     }
@@ -1010,7 +1014,20 @@ export class FocusTickStore {
   }
 
   updateStrictAlarm(patch: Record<string, unknown>): StrictModeState {
-    const next = { ...this.state.strictMode.strictAlarm };
+    const existing = this.state.strictMode.strictAlarm;
+    if (this.strictLocked() && existing.enabled) {
+      if (
+        patch.enabled === false ||
+        ('time' in patch && patch.time !== existing.time) ||
+        ('challengeType' in patch && patch.challengeType !== existing.challengeType)
+      ) {
+        throw new ValidationError(
+          'Strict Mode is active: cannot disable or modify an enabled Strict Alarm until unlocked.',
+          423
+        );
+      }
+    }
+    const next = { ...existing };
     if ('enabled' in patch) next.enabled = Boolean(patch.enabled);
     if ('time' in patch) {
       if (!isValidTimeHHMM(patch.time)) throw new ValidationError('Alarm time must be HH:mm');
