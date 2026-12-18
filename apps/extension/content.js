@@ -1,41 +1,59 @@
 (function () {
   const host = location.hostname.toLowerCase();
+  let lastCheckedUrl = '';
+
+  function safeQueryHide(selectors) {
+    for (const sel of selectors) {
+      try {
+        document.querySelectorAll(sel).forEach((el) => {
+          el.style.display = 'none';
+        });
+      } catch {
+        // Ignore unsupported selectors (e.g., :has() on older browsers)
+      }
+    }
+  }
 
   function hideShortsAndReels() {
+    const isShortPath =
+      (host.includes('youtube.com') && location.pathname.startsWith('/shorts')) ||
+      (host.includes('instagram.com') && location.pathname.startsWith('/reels')) ||
+      (host.includes('facebook.com') && location.pathname.startsWith('/reel'));
+
+    if (isShortPath && location.href !== lastCheckedUrl) {
+      lastCheckedUrl = location.href;
+      chrome.runtime.sendMessage({ type: 'CHECK_PAGE', url: location.href, text: document.title });
+    }
+
     if (host.includes('youtube.com')) {
-      if (location.pathname.startsWith('/shorts')) {
-        chrome.runtime.sendMessage({ type: 'CHECK_PAGE', url: location.href, text: document.title });
-      }
-      const selectors = [
+      safeQueryHide([
         'ytd-rich-section-renderer:has([title*="Shorts"])',
         'ytd-reel-shelf-renderer',
         'a[title="Shorts"]',
         'ytd-mini-guide-entry-renderer[aria-label="Shorts"]',
-      ];
-      for (const sel of selectors) {
-        document.querySelectorAll(sel).forEach((el) => {
-          el.style.display = 'none';
-        });
-      }
+      ]);
     }
 
     if (host.includes('instagram.com')) {
-      document.querySelectorAll('a[href*="/reels"]').forEach((el) => {
-        el.style.display = 'none';
-      });
+      safeQueryHide(['a[href*="/reels"]']);
     }
 
     if (host.includes('facebook.com')) {
-      document.querySelectorAll('a[href*="/reel"]').forEach((el) => {
-        el.style.display = 'none';
-      });
+      safeQueryHide(['a[href*="/reel"]']);
     }
   }
 
   chrome.runtime.sendMessage({ type: 'GET_SHORTS_STATUS' }, (res) => {
     if (chrome.runtime.lastError || !res?.shortsEnabled) return;
     hideShortsAndReels();
-    const observer = new MutationObserver(() => hideShortsAndReels());
+    let timer = null;
+    const observer = new MutationObserver(() => {
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        hideShortsAndReels();
+      }, 250);
+    });
     observer.observe(document.documentElement, { childList: true, subtree: true });
   });
 

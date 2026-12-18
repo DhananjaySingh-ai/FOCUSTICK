@@ -1,5 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -8,18 +7,174 @@ import {
   formatDateKey,
   generateChallengeCode,
   isStrictModeLocked,
+  isValidHostname,
   normalizeTarget,
   parseNaturalTaskInput,
   type AppSettings,
+  type BlockMode,
   type BlockRule,
+  type BlockTargetType,
   type FocusTickSnapshot,
   type HabitItem,
+  type NoisePreset,
+  type Platform,
   type PomodoroSession,
+  type Priority,
+  type RecurrenceRule,
   type StrictModeState,
   type TaskItem,
   type TaskList,
   type UsageEntry,
 } from '@focustick/core';
+
+export class ValidationError extends Error {
+  readonly status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}
+
+interface SqliteStatement {
+  run(...params: unknown[]): unknown;
+  get(...params: unknown[]): unknown;
+}
+interface SqliteDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): SqliteStatement;
+  close(): void;
+}
+interface NodeSqliteModule {
+  DatabaseSync: new (location: string) => SqliteDatabase;
+}
+
+function loadNodeSqlite(): NodeSqliteModule | null {
+  try {
+    const getBuiltin = (process as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
+    if (typeof getBuiltin === 'function') {
+      const mod = getBuiltin('node:sqlite') as NodeSqliteModule | undefined;
+      if (mod && typeof mod.DatabaseSync === 'function') return mod;
+    }
+  } catch {
+    // Fallback to atomic JSON file storage when node:sqlite is unavailable (e.g. Electron 34 / Node 20)
+  }
+  return null;
+}
+
+const VALID_PRIORITIES = new Set<Priority>([0, 1, 2, 3]);
+const VALID_RECURRENCES = new Set<RecurrenceRule>(['none', 'daily', 'weekdays', 'weekly', 'monthly']);
+const VALID_PLATFORMS = new Set<Platform>(['windows', 'android', 'extension', 'all']);
+const VALID_USAGE_PLATFORMS = new Set<UsageEntry['platform']>(['windows', 'android', 'extension']);
+const VALID_USAGE_CATEGORIES = new Set<UsageEntry['category']>(['productive', 'neutral', 'distracting']);
+const VALID_NOISE_PRESETS = new Set<NoisePreset>(['none', 'rain', 'brown', 'forest', 'cafe']);
+const VALID_BLOCK_TYPES = new Set<BlockTargetType>(['app', 'website', 'shorts_reels', 'keyword', 'adult_content']);
+const VALID_BLOCK_MODES = new Set<BlockMode>([
+  'always',
+  'schedule',
+  'daily_limit',
+  'launch_limit',
+  'goal_based',
+  'pomodoro_only',
+]);
+const MODE_STRICTNESS: Record<BlockMode, number> = {
+  always: 5,
+  goal_based: 4,
+  schedule: 3,
+  daily_limit: 2,
+  launch_limit: 2,
+  pomodoro_only: 1,
+};
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function assertString(val: unknown, field: string, maxLen: number, allowEmpty = false): string {
+  if (typeof val !== 'string') throw new ValidationError(`${field} must be a string`);
+  const trimmed = val.trim();
+  if (!allowEmpty && !trimmed) throw new ValidationError(`${field} is required`);
+  if (trimmed.length > maxLen) throw new ValidationError(`${field} exceeds max length of ${maxLen}`);
+  return trimmed;
+}
+
+function assertFiniteNumber(val: unknown, field: string, min: number, max: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) {
+    throw new ValidationError(`${field} must be a finite number`);
+  }
+  if (val < min || val > max) {
+    throw new ValidationError(`${field} must be between ${min} and ${max}`);
+  }
+  return val;
+}
+
+function isValidDateKey(key: unknown): key is string {
+  if (typeof key !== 'string' || UNSAFE_KEYS.has(key)) return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(y, mo - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d;
+}
+
+function isValidTimeHHMM(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const m = /^(\d{2}):(\d{2})$/.exec(val);
+  if (!m) return false;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  return h >= 0 && h <= 23 && mi >= 0 && mi <= 59;
+}
+
+function isSafeSyncUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:') return true;
+    if (parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeTargets(type: BlockTargetType, rawTargets: unknown): string[] {
+  if (!Array.isArray(rawTargets)) {
+    throw new ValidationError('targets must be an array of strings');
+  }
+  if (rawTargets.length > 200) {
+    throw new ValidationError('targets exceeds max count of 200');
+  }
+  const cleaned: string[] = [];
+  for (const item of rawTargets) {
+    if (typeof item !== 'string') throw new ValidationError('Each target must be a string');
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (/[\r\n\0]/.test(trimmed)) {
+      throw new ValidationError('Targets must not contain newlines or control characters');
+    }
+    if (trimmed.length > 255) {
+      throw new ValidationError('Target exceeds max length of 255');
+    }
+    if (type === 'website') {
+      const host = normalizeTarget(trimmed);
+      if (!isValidHostname(host)) {
+        throw new ValidationError(`Invalid website hostname: ${trimmed}`);
+      }
+      cleaned.push(host);
+    } else {
+      cleaned.push(trimmed);
+    }
+  }
+  return cleaned;
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 function createDefaultSnapshot(): FocusTickSnapshot {
   const now = new Date().toISOString();
@@ -142,58 +297,99 @@ function createDefaultSnapshot(): FocusTickSnapshot {
 }
 
 export class FocusTickStore {
-  private db: DatabaseSync;
+  private db: SqliteDatabase | null = null;
+  private jsonFilePath: string | null = null;
   private state: FocusTickSnapshot;
+  private failedUnlockAttempts: number[] = [];
 
   constructor(dbPath: string) {
-    if (dbPath !== ':memory:') {
+    const isMemory = dbPath === ':memory:';
+    if (!isMemory) {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
-    this.db = new DatabaseSync(dbPath);
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS snapshots (
-        id TEXT PRIMARY KEY,
-        payload TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-    `);
 
-    const row = this.db.prepare('SELECT payload FROM snapshots WHERE id = ?').get('main') as
-      | { payload: string }
-      | undefined;
-    if (row) {
-      this.state = JSON.parse(row.payload) as FocusTickSnapshot;
+    const sqliteMod = loadNodeSqlite();
+    if (sqliteMod) {
+      this.db = new sqliteMod.DatabaseSync(dbPath);
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS snapshots (
+          id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+
+      const row = this.db.prepare('SELECT payload FROM snapshots WHERE id = ?').get('main') as
+        | { payload: string }
+        | undefined;
+      if (row) {
+        this.state = JSON.parse(row.payload) as FocusTickSnapshot;
+      } else {
+        this.state = createDefaultSnapshot();
+        this.persist();
+      }
+    } else if (!isMemory) {
+      this.jsonFilePath = dbPath.endsWith('.json') ? dbPath : `${dbPath}.json`;
+      if (fs.existsSync(this.jsonFilePath)) {
+        this.state = JSON.parse(fs.readFileSync(this.jsonFilePath, 'utf8')) as FocusTickSnapshot;
+      } else {
+        this.state = createDefaultSnapshot();
+        this.persist();
+      }
     } else {
       this.state = createDefaultSnapshot();
-      this.persist();
     }
   }
 
   private persist(): void {
     this.state.updatedAt = new Date().toISOString();
-    this.db
-      .prepare(
-        `INSERT INTO snapshots (id, payload, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`
-      )
-      .run('main', JSON.stringify(this.state), this.state.updatedAt);
+    const serialized = JSON.stringify(this.state);
+    if (this.db) {
+      this.db
+        .prepare(
+          `INSERT INTO snapshots (id, payload, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`
+        )
+        .run('main', serialized, this.state.updatedAt);
+    } else if (this.jsonFilePath) {
+      const tmpPath = `${this.jsonFilePath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, serialized, 'utf8');
+      fs.renameSync(tmpPath, this.jsonFilePath);
+    }
   }
 
   close(): void {
-    this.db.close();
+    this.db?.close();
+    this.db = null;
   }
 
   getSnapshot(): FocusTickSnapshot {
     return structuredClone(this.state);
   }
 
+  getExtensionStatus(): { shortsEnabled: boolean; strictModeActive: boolean; pomodoroActive: boolean } {
+    return {
+      shortsEnabled: this.state.blockRules.some((r) => r.enabled && r.type === 'shorts_reels'),
+      strictModeActive: this.strictLocked(),
+      pomodoroActive: this.isPomodoroActive(),
+    };
+  }
+
   // --- Lists ---
   createList(input: { name: string; color?: string; folderName?: string }): TaskList {
+    const name = assertString(input?.name, 'List name', 120);
+    const color = typeof input.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(input.color)
+      ? input.color
+      : '#6366f1';
+    const folderName =
+      typeof input.folderName === 'string' && input.folderName.trim()
+        ? assertString(input.folderName, 'Folder name', 80)
+        : undefined;
     const list: TaskList = {
       id: randomUUID(),
-      name: input.name.trim(),
-      color: input.color ?? '#6366f1',
-      folderName: input.folderName?.trim() || undefined,
+      name,
+      color,
+      folderName,
       createdAt: new Date().toISOString(),
     };
     this.state.lists.push(list);
@@ -229,27 +425,74 @@ export class FocusTickStore {
     subtasks?: Array<{ title: string; done?: boolean }>;
   }): TaskItem {
     const now = new Date();
-    const parsed = input.rawInput ? parseNaturalTaskInput(input.rawInput, now) : null;
+    const rawInput =
+      input.rawInput !== undefined ? assertString(input.rawInput, 'rawInput', 500, true) : undefined;
+    const parsed = rawInput ? parseNaturalTaskInput(rawInput, now) : null;
     const nowIso = now.toISOString();
+
+    const listId = input.listId !== undefined ? assertString(input.listId, 'listId', 128) : 'inbox';
+    if (!this.state.lists.some((l) => l.id === listId)) {
+      throw new ValidationError(`Unknown listId: ${listId}`);
+    }
+
+    const title =
+      input.title !== undefined
+        ? assertString(input.title, 'title', 300)
+        : assertString(parsed?.title || 'Untitled Task', 'title', 300);
+    const notes = input.notes !== undefined ? assertString(input.notes, 'notes', 10_000, true) : '';
+    const priority = input.priority ?? parsed?.priority ?? 0;
+    if (!VALID_PRIORITIES.has(priority)) {
+      throw new ValidationError('priority must be 0, 1, 2, or 3');
+    }
+    const recurrence = input.recurrence ?? parsed?.recurrence ?? 'none';
+    if (!VALID_RECURRENCES.has(recurrence)) {
+      throw new ValidationError('Invalid recurrence rule');
+    }
+    const durationMinutes =
+      input.durationMinutes !== undefined
+        ? Math.round(assertFiniteNumber(input.durationMinutes, 'durationMinutes', 5, 1440))
+        : (parsed?.durationMinutes ?? 30);
+
+    let tags: string[] = parsed?.tags ?? [];
+    if (input.tags !== undefined) {
+      if (!Array.isArray(input.tags) || input.tags.length > 20) {
+        throw new ValidationError('tags must be an array of at most 20 strings');
+      }
+      tags = input.tags.map((t) => assertString(t, 'tag', 40));
+    }
+
+    let subtasks: TaskItem['subtasks'] = [];
+    if (input.subtasks !== undefined) {
+      if (!Array.isArray(input.subtasks) || input.subtasks.length > 100) {
+        throw new ValidationError('subtasks must be an array of at most 100 items');
+      }
+      subtasks = input.subtasks.map((s) => ({
+        id: randomUUID(),
+        title: assertString(s?.title, 'subtask title', 200),
+        done: Boolean(s?.done),
+      }));
+    }
 
     const task: TaskItem = {
       id: randomUUID(),
-      listId: input.listId ?? 'inbox',
-      title: (input.title ?? parsed?.title ?? 'Untitled Task').trim(),
-      notes: input.notes ?? '',
-      priority: input.priority ?? parsed?.priority ?? 0,
-      tags: input.tags ?? parsed?.tags ?? [],
-      subtasks: (input.subtasks ?? []).map((s) => ({
-        id: randomUUID(),
-        title: s.title,
-        done: Boolean(s.done),
-      })),
-      dueAt: input.dueAt !== undefined ? input.dueAt : (parsed?.dueAt ?? null),
-      durationMinutes: input.durationMinutes ?? parsed?.durationMinutes ?? 30,
-      reminderAt: input.reminderAt !== undefined ? input.reminderAt : (parsed?.dueAt ?? null),
-      constantReminder: input.constantReminder ?? parsed?.constantReminder ?? false,
-      locationReminder: input.locationReminder ?? null,
-      recurrence: input.recurrence ?? parsed?.recurrence ?? 'none',
+      listId,
+      title,
+      notes,
+      priority,
+      tags,
+      subtasks,
+      dueAt: input.dueAt !== undefined ? (input.dueAt === null ? null : assertString(input.dueAt, 'dueAt', 64)) : (parsed?.dueAt ?? null),
+      durationMinutes,
+      reminderAt:
+        input.reminderAt !== undefined
+          ? (input.reminderAt === null ? null : assertString(input.reminderAt, 'reminderAt', 64))
+          : (parsed?.dueAt ?? null),
+      constantReminder: Boolean(input.constantReminder ?? parsed?.constantReminder ?? false),
+      locationReminder:
+        input.locationReminder === undefined || input.locationReminder === null
+          ? null
+          : assertString(input.locationReminder, 'locationReminder', 120, true) || null,
+      recurrence,
       completedAt: null,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -260,18 +503,73 @@ export class FocusTickStore {
     return task;
   }
 
-  updateTask(id: string, patch: Partial<TaskItem>): TaskItem | null {
+  updateTask(id: string, patch: Record<string, unknown>): TaskItem | null {
     const idx = this.state.tasks.findIndex((t) => t.id === id);
     if (idx === -1) return null;
-    const updated: TaskItem = {
-      ...this.state.tasks[idx],
-      ...patch,
-      id,
-      updatedAt: new Date().toISOString(),
-    };
-    this.state.tasks[idx] = updated;
+    const current = this.state.tasks[idx];
+    const next: TaskItem = { ...current };
+
+    if ('listId' in patch) {
+      const lid = assertString(patch.listId, 'listId', 128);
+      if (!this.state.lists.some((l) => l.id === lid)) {
+        throw new ValidationError(`Unknown listId: ${lid}`);
+      }
+      next.listId = lid;
+    }
+    if ('title' in patch) next.title = assertString(patch.title, 'title', 300);
+    if ('notes' in patch) next.notes = assertString(patch.notes, 'notes', 10_000, true);
+    if ('priority' in patch) {
+      if (!VALID_PRIORITIES.has(patch.priority as Priority)) {
+        throw new ValidationError('priority must be 0, 1, 2, or 3');
+      }
+      next.priority = patch.priority as Priority;
+    }
+    if ('tags' in patch) {
+      if (!Array.isArray(patch.tags) || patch.tags.length > 20) {
+        throw new ValidationError('tags must be an array of at most 20 strings');
+      }
+      next.tags = patch.tags.map((t) => assertString(t, 'tag', 40));
+    }
+    if ('subtasks' in patch) {
+      if (!Array.isArray(patch.subtasks) || patch.subtasks.length > 100) {
+        throw new ValidationError('subtasks must be an array of at most 100 items');
+      }
+      next.subtasks = patch.subtasks.map((s) => {
+        const obj = s as { id?: unknown; title?: unknown; done?: unknown };
+        return {
+          id: typeof obj?.id === 'string' && obj.id.length <= 128 ? obj.id : randomUUID(),
+          title: assertString(obj?.title, 'subtask title', 200),
+          done: Boolean(obj?.done),
+        };
+      });
+    }
+    if ('dueAt' in patch) {
+      next.dueAt = patch.dueAt === null ? null : assertString(patch.dueAt, 'dueAt', 64);
+    }
+    if ('durationMinutes' in patch) {
+      next.durationMinutes = Math.round(assertFiniteNumber(patch.durationMinutes, 'durationMinutes', 5, 1440));
+    }
+    if ('reminderAt' in patch) {
+      next.reminderAt = patch.reminderAt === null ? null : assertString(patch.reminderAt, 'reminderAt', 64);
+    }
+    if ('constantReminder' in patch) next.constantReminder = Boolean(patch.constantReminder);
+    if ('locationReminder' in patch) {
+      next.locationReminder =
+        patch.locationReminder === null
+          ? null
+          : assertString(patch.locationReminder, 'locationReminder', 120, true) || null;
+    }
+    if ('recurrence' in patch) {
+      if (!VALID_RECURRENCES.has(patch.recurrence as RecurrenceRule)) {
+        throw new ValidationError('Invalid recurrence rule');
+      }
+      next.recurrence = patch.recurrence as RecurrenceRule;
+    }
+
+    next.updatedAt = new Date().toISOString();
+    this.state.tasks[idx] = next;
     this.persist();
-    return updated;
+    return next;
   }
 
   toggleTask(id: string): { task: TaskItem; nextOccurrence: TaskItem | null } | null {
@@ -321,14 +619,34 @@ export class FocusTickStore {
     targetPerDay?: number;
     reminderTime?: string | null;
   }): HabitItem {
+    const name = assertString(input?.name, 'Habit name', 120);
+    const targetPerDay =
+      input.targetPerDay !== undefined
+        ? Math.round(assertFiniteNumber(input.targetPerDay, 'targetPerDay', 1, 100))
+        : 1;
+    const reminderTime =
+      input.reminderTime === undefined || input.reminderTime === null
+        ? null
+        : isValidTimeHHMM(input.reminderTime)
+        ? input.reminderTime
+        : (() => {
+            throw new ValidationError('reminderTime must be HH:mm');
+          })();
+
     const habit: HabitItem = {
       id: randomUUID(),
-      name: input.name.trim(),
-      color: input.color ?? '#10b981',
-      frequency: input.frequency ?? 'daily',
-      targetDays: input.targetDays ?? [0, 1, 2, 3, 4, 5, 6],
-      targetPerDay: Math.max(1, input.targetPerDay ?? 1),
-      reminderTime: input.reminderTime ?? null,
+      name,
+      color: typeof input.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(input.color)
+        ? input.color
+        : '#10b981',
+      frequency: input.frequency && ['daily', 'weekly', 'custom'].includes(input.frequency)
+        ? input.frequency
+        : 'daily',
+      targetDays: Array.isArray(input.targetDays)
+        ? input.targetDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        : [0, 1, 2, 3, 4, 5, 6],
+      targetPerDay,
+      reminderTime,
       logs: {},
       createdAt: new Date().toISOString(),
       archived: false,
@@ -339,10 +657,14 @@ export class FocusTickStore {
   }
 
   checkInHabit(id: string, dateKey: string, delta = 1): HabitItem | null {
+    if (!isValidDateKey(dateKey)) {
+      throw new ValidationError('dateKey must be a valid YYYY-MM-DD date');
+    }
+    const safeDelta = assertFiniteNumber(delta, 'delta', -100, 100);
     const habit = this.state.habits.find((h) => h.id === id);
     if (!habit) return null;
-    const prev = habit.logs[dateKey] ?? 0;
-    const next = Math.max(0, prev + delta);
+    const prev = Object.prototype.hasOwnProperty.call(habit.logs, dateKey) ? habit.logs[dateKey] : 0;
+    const next = Math.max(0, Math.round(prev + safeDelta));
     if (next === 0) {
       delete habit.logs[dateKey];
     } else {
@@ -408,10 +730,93 @@ export class FocusTickStore {
     return isStrictModeLocked(this.state.strictMode, new Date());
   }
 
-  createBlockRule(input: Omit<BlockRule, 'id' | 'createdAt'>): BlockRule {
+  createBlockRule(input: Record<string, unknown>): BlockRule {
+    const name = assertString(input?.name, 'Rule name', 120);
+    if (!VALID_BLOCK_TYPES.has(input.type as BlockTargetType)) {
+      throw new ValidationError('Invalid block rule type');
+    }
+    if (!VALID_BLOCK_MODES.has(input.mode as BlockMode)) {
+      throw new ValidationError('Invalid block rule mode');
+    }
+    const platform = (input.platform ?? 'all') as Platform;
+    if (!VALID_PLATFORMS.has(platform)) {
+      throw new ValidationError('Invalid platform');
+    }
+    const type = input.type as BlockTargetType;
+    const mode = input.mode as BlockMode;
+    const targets = sanitizeTargets(type, input.targets ?? []);
+
     const rule: BlockRule = {
-      ...input,
       id: randomUUID(),
+      name,
+      type,
+      targets,
+      mode,
+      platform,
+      schedule:
+        mode === 'schedule' && input.schedule && typeof input.schedule === 'object'
+          ? {
+              days: Array.isArray((input.schedule as { days?: unknown }).days)
+                ? (input.schedule as { days: number[] }).days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+                : [1, 2, 3, 4, 5],
+              startTime: isValidTimeHHMM((input.schedule as { startTime?: unknown }).startTime)
+                ? (input.schedule as { startTime: string }).startTime
+                : '09:00',
+              endTime: isValidTimeHHMM((input.schedule as { endTime?: unknown }).endTime)
+                ? (input.schedule as { endTime: string }).endTime
+                : '17:00',
+            }
+          : undefined,
+      dailyLimitMinutes:
+        mode === 'daily_limit'
+          ? Math.round(assertFiniteNumber(input.dailyLimitMinutes ?? 15, 'dailyLimitMinutes', 1, 1440))
+          : undefined,
+      launchLimitCount:
+        mode === 'launch_limit'
+          ? Math.round(assertFiniteNumber(input.launchLimitCount ?? 5, 'launchLimitCount', 1, 500))
+          : undefined,
+      goalConfig:
+        mode === 'goal_based' && input.goalConfig && typeof input.goalConfig === 'object'
+          ? {
+              requiredProductiveMinutes: Math.round(
+                assertFiniteNumber(
+                  (input.goalConfig as { requiredProductiveMinutes?: unknown }).requiredProductiveMinutes ?? 30,
+                  'requiredProductiveMinutes',
+                  1,
+                  1440
+                )
+              ),
+              requiredTasksCompleted: Math.round(
+                assertFiniteNumber(
+                  (input.goalConfig as { requiredTasksCompleted?: unknown }).requiredTasksCompleted ?? 1,
+                  'requiredTasksCompleted',
+                  0,
+                  100
+                )
+              ),
+              rewardMinutes: Math.round(
+                assertFiniteNumber(
+                  (input.goalConfig as { rewardMinutes?: unknown }).rewardMinutes ?? 15,
+                  'rewardMinutes',
+                  1,
+                  1440
+                )
+              ),
+              productiveTargets: Array.isArray((input.goalConfig as { productiveTargets?: unknown }).productiveTargets)
+                ? (input.goalConfig as { productiveTargets: unknown[] }).productiveTargets
+                    .filter((t): t is string => typeof t === 'string')
+                    .map((t) => t.trim())
+                    .filter(Boolean)
+                    .slice(0, 50)
+                : [],
+            }
+          : undefined,
+      locationTrigger:
+        typeof input.locationTrigger === 'string' && input.locationTrigger.trim()
+          ? assertString(input.locationTrigger, 'locationTrigger', 120)
+          : null,
+      strictMode: Boolean(input.strictMode),
+      enabled: input.enabled !== undefined ? Boolean(input.enabled) : true,
       createdAt: new Date().toISOString(),
     };
     this.state.blockRules.push(rule);
@@ -421,26 +826,85 @@ export class FocusTickStore {
 
   updateBlockRule(
     id: string,
-    patch: Partial<BlockRule>
+    patch: Record<string, unknown>
   ): { ok: true; rule: BlockRule } | { ok: false; error: string; status: number } {
     const idx = this.state.blockRules.findIndex((r) => r.id === id);
     if (idx === -1) return { ok: false, error: 'Rule not found', status: 404 };
 
     const existing = this.state.blockRules[idx];
-    const loosening =
-      patch.enabled === false ||
-      patch.strictMode === false ||
-      (patch.targets && patch.targets.length < existing.targets.length);
+    const nextType = 'type' in patch ? (patch.type as BlockTargetType) : existing.type;
+    if (!VALID_BLOCK_TYPES.has(nextType)) {
+      throw new ValidationError('Invalid block rule type');
+    }
+    const nextMode = 'mode' in patch ? (patch.mode as BlockMode) : existing.mode;
+    if (!VALID_BLOCK_MODES.has(nextMode)) {
+      throw new ValidationError('Invalid block rule mode');
+    }
+    const nextPlatform = 'platform' in patch ? (patch.platform as Platform) : existing.platform;
+    if (!VALID_PLATFORMS.has(nextPlatform)) {
+      throw new ValidationError('Invalid platform');
+    }
+    const nextTargets = 'targets' in patch ? sanitizeTargets(nextType, patch.targets) : existing.targets;
+    const nextEnabled = 'enabled' in patch ? Boolean(patch.enabled) : existing.enabled;
+    const nextStrictMode = 'strictMode' in patch ? Boolean(patch.strictMode) : existing.strictMode;
+    const nextDailyLimit =
+      'dailyLimitMinutes' in patch
+        ? Math.round(assertFiniteNumber(patch.dailyLimitMinutes, 'dailyLimitMinutes', 1, 1440))
+        : existing.dailyLimitMinutes;
+    const nextLaunchLimit =
+      'launchLimitCount' in patch
+        ? Math.round(assertFiniteNumber(patch.launchLimitCount, 'launchLimitCount', 1, 500))
+        : existing.launchLimitCount;
 
-    if (this.strictLocked() && existing.strictMode && loosening) {
-      return {
-        ok: false,
-        error: 'Strict Mode is active: cannot disable or weaken strict block rules until unlocked.',
-        status: 423,
-      };
+    if (this.strictLocked() && existing.strictMode) {
+      const removedOrChangedTarget = existing.targets.some(
+        (t) => !nextTargets.some((nt) => nt.toLowerCase() === t.toLowerCase())
+      );
+      const narrowedPlatform = existing.platform === 'all' && nextPlatform !== 'all';
+      const weakenedMode = MODE_STRICTNESS[nextMode] < MODE_STRICTNESS[existing.mode];
+      const raisedDailyLimit =
+        existing.dailyLimitMinutes !== undefined &&
+        nextDailyLimit !== undefined &&
+        nextDailyLimit > existing.dailyLimitMinutes;
+      const raisedLaunchLimit =
+        existing.launchLimitCount !== undefined &&
+        nextLaunchLimit !== undefined &&
+        nextLaunchLimit > existing.launchLimitCount;
+
+      if (
+        !nextEnabled ||
+        !nextStrictMode ||
+        nextType !== existing.type ||
+        removedOrChangedTarget ||
+        narrowedPlatform ||
+        weakenedMode ||
+        raisedDailyLimit ||
+        raisedLaunchLimit ||
+        'schedule' in patch ||
+        'goalConfig' in patch ||
+        'locationTrigger' in patch
+      ) {
+        return {
+          ok: false,
+          error: 'Strict Mode is active: cannot disable or weaken strict block rules until unlocked.',
+          status: 423,
+        };
+      }
     }
 
-    const updated: BlockRule = { ...existing, ...patch, id };
+    const updated: BlockRule = {
+      ...existing,
+      name: 'name' in patch ? assertString(patch.name, 'Rule name', 120) : existing.name,
+      type: nextType,
+      mode: nextMode,
+      platform: nextPlatform,
+      targets: nextTargets,
+      enabled: nextEnabled,
+      strictMode: nextStrictMode,
+      dailyLimitMinutes: nextDailyLimit,
+      launchLimitCount: nextLaunchLimit,
+      id,
+    };
     this.state.blockRules[idx] = updated;
     this.persist();
     return { ok: true, rule: updated };
@@ -466,11 +930,19 @@ export class FocusTickStore {
     durationMinutes?: number;
     preventUninstall?: boolean;
   }): StrictModeState {
+    if (!['timer', 'challenge', 'schedule'].includes(input?.lockType)) {
+      throw new ValidationError('Invalid strict mode lockType');
+    }
+    const safeMinutes =
+      input.durationMinutes !== undefined
+        ? Math.round(assertFiniteNumber(input.durationMinutes, 'durationMinutes', 1, 10_080))
+        : 60;
     const lockedUntil =
       input.lockType === 'timer'
-        ? new Date(Date.now() + Math.max(1, input.durationMinutes ?? 60) * 60_000).toISOString()
+        ? new Date(Date.now() + safeMinutes * 60_000).toISOString()
         : null;
 
+    this.failedUnlockAttempts = [];
     this.state.strictMode = {
       ...this.state.strictMode,
       active: true,
@@ -483,40 +955,79 @@ export class FocusTickStore {
     return this.state.strictMode;
   }
 
-  unlockStrictMode(challengeCode?: string): { ok: boolean; error?: string; state: StrictModeState } {
+  unlockStrictMode(
+    challengeCode?: string
+  ): { ok: boolean; status: number; error?: string; state: Omit<StrictModeState, 'challengeCode'> } {
+    const redact = (s: StrictModeState): Omit<StrictModeState, 'challengeCode'> => ({
+      active: s.active,
+      lockType: s.lockType,
+      lockedUntil: s.lockedUntil,
+      preventUninstall: s.preventUninstall,
+      strictAlarm: s.strictAlarm,
+    });
+
     if (!this.strictLocked()) {
       this.state.strictMode.active = false;
       this.state.strictMode.lockedUntil = null;
+      this.failedUnlockAttempts = [];
       this.persist();
-      return { ok: true, state: this.state.strictMode };
+      return { ok: true, status: 200, state: redact(this.state.strictMode) };
+    }
+
+    const now = Date.now();
+    this.failedUnlockAttempts = this.failedUnlockAttempts.filter((t) => now - t < 30_000);
+    if (this.failedUnlockAttempts.length >= 5) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Too many failed unlock attempts. Please wait 30 seconds.',
+        state: redact(this.state.strictMode),
+      };
     }
 
     if (
       this.state.strictMode.lockType === 'challenge' &&
-      challengeCode &&
-      challengeCode.trim().toUpperCase() === this.state.strictMode.challengeCode
+      typeof challengeCode === 'string' &&
+      constantTimeEquals(challengeCode.trim().toUpperCase(), this.state.strictMode.challengeCode)
     ) {
       this.state.strictMode.active = false;
       this.state.strictMode.lockedUntil = null;
+      this.failedUnlockAttempts = [];
       this.persist();
-      return { ok: true, state: this.state.strictMode };
+      return { ok: true, status: 200, state: redact(this.state.strictMode) };
     }
 
+    this.failedUnlockAttempts.push(now);
     return {
       ok: false,
+      status: 423,
       error:
         this.state.strictMode.lockType === 'timer'
           ? `Strict Mode locked until ${this.state.strictMode.lockedUntil}`
           : 'Invalid challenge code.',
-      state: this.state.strictMode,
+      state: redact(this.state.strictMode),
     };
   }
 
-  updateStrictAlarm(patch: Partial<StrictModeState['strictAlarm']>): StrictModeState {
-    this.state.strictMode.strictAlarm = {
-      ...this.state.strictMode.strictAlarm,
-      ...patch,
-    };
+  updateStrictAlarm(patch: Record<string, unknown>): StrictModeState {
+    const next = { ...this.state.strictMode.strictAlarm };
+    if ('enabled' in patch) next.enabled = Boolean(patch.enabled);
+    if ('time' in patch) {
+      if (!isValidTimeHHMM(patch.time)) throw new ValidationError('Alarm time must be HH:mm');
+      next.time = patch.time;
+    }
+    if ('challengeType' in patch) {
+      if (patch.challengeType !== 'math' && patch.challengeType !== 'typing') {
+        throw new ValidationError('Invalid alarm challengeType');
+      }
+      next.challengeType = patch.challengeType;
+    }
+    if ('lastDismissedDate' in patch) {
+      if (patch.lastDismissedDate === null) next.lastDismissedDate = null;
+      else if (isValidDateKey(patch.lastDismissedDate)) next.lastDismissedDate = patch.lastDismissedDate;
+      else throw new ValidationError('lastDismissedDate must be YYYY-MM-DD or null');
+    }
+    this.state.strictMode.strictAlarm = next;
     this.persist();
     return this.state.strictMode;
   }
@@ -531,8 +1042,27 @@ export class FocusTickStore {
     addLaunches?: number;
     addBlockedAttempts?: number;
   }): UsageEntry {
+    if (!VALID_USAGE_PLATFORMS.has(input?.platform)) {
+      throw new ValidationError('Invalid usage platform');
+    }
+    const rawTarget = assertString(input?.target, 'target', 500);
+    const category = input.category ?? 'neutral';
+    if (!VALID_USAGE_CATEGORIES.has(category)) {
+      throw new ValidationError('Invalid usage category');
+    }
+    const addSeconds =
+      input.addSeconds !== undefined ? assertFiniteNumber(input.addSeconds, 'addSeconds', 0, 86_400) : 0;
+    const addLaunches =
+      input.addLaunches !== undefined
+        ? Math.round(assertFiniteNumber(input.addLaunches, 'addLaunches', 0, 10_000))
+        : 0;
+    const addBlockedAttempts =
+      input.addBlockedAttempts !== undefined
+        ? Math.round(assertFiniteNumber(input.addBlockedAttempts, 'addBlockedAttempts', 0, 10_000))
+        : 0;
+
     const today = formatDateKey(new Date());
-    const norm = normalizeTarget(input.target);
+    const norm = normalizeTarget(rawTarget);
     let entry = this.state.usageEntries.find(
       (u) => u.date === today && u.platform === input.platform && u.target === norm
     );
@@ -543,8 +1073,11 @@ export class FocusTickStore {
         date: today,
         platform: input.platform,
         target: norm,
-        displayName: input.displayName ?? norm,
-        category: input.category ?? 'neutral',
+        displayName:
+          typeof input.displayName === 'string' && input.displayName.trim()
+            ? input.displayName.trim().slice(0, 120)
+            : norm,
+        category,
         activeSeconds: 0,
         launches: 0,
         blockedAttempts: 0,
@@ -552,9 +1085,9 @@ export class FocusTickStore {
       };
       this.state.usageEntries.push(entry);
     }
-    entry.activeSeconds += Math.max(0, input.addSeconds ?? 0);
-    entry.launches += Math.max(0, input.addLaunches ?? 0);
-    entry.blockedAttempts += Math.max(0, input.addBlockedAttempts ?? 0);
+    entry.activeSeconds += addSeconds;
+    entry.launches += addLaunches;
+    entry.blockedAttempts += addBlockedAttempts;
     entry.updatedAt = nowIso;
     this.persist();
     return entry;
@@ -566,11 +1099,18 @@ export class FocusTickStore {
     pageText?: string;
     currentLocation?: string | null;
   }) {
+    if (!VALID_USAGE_PLATFORMS.has(input?.platform)) {
+      throw new ValidationError('Invalid platform');
+    }
+    const target = assertString(input?.target, 'target', 2048);
+    const pageText =
+      typeof input.pageText === 'string' ? input.pageText.slice(0, 4096) : undefined;
+
     const result = evaluateBlockRules(this.state.blockRules, {
       now: new Date(),
       platform: input.platform,
-      target: input.target,
-      pageText: input.pageText,
+      target,
+      pageText,
       pomodoroActive: this.isPomodoroActive() && this.state.settings.blockDuringPomodoro,
       usageEntries: this.state.usageEntries,
       tasks: this.state.tasks,
@@ -579,7 +1119,7 @@ export class FocusTickStore {
     if (result.blocked) {
       this.recordUsage({
         platform: input.platform,
-        target: input.target,
+        target,
         category: 'distracting',
         addBlockedAttempts: 1,
       });
@@ -587,8 +1127,43 @@ export class FocusTickStore {
     return result;
   }
 
-  updateSettings(patch: Partial<AppSettings>): AppSettings {
-    this.state.settings = { ...this.state.settings, ...patch };
+  updateSettings(patch: Record<string, unknown>): AppSettings {
+    const next: AppSettings = { ...this.state.settings };
+    if (this.strictLocked()) {
+      if (
+        patch.processBlockingEnabled === false ||
+        patch.hostsBlockingEnabled === false ||
+        patch.blockDuringPomodoro === false
+      ) {
+        throw new ValidationError('Strict Mode is active: cannot disable blocker protections.');
+      }
+    }
+    if ('pomodoroWorkMinutes' in patch) {
+      next.pomodoroWorkMinutes = Math.round(
+        assertFiniteNumber(patch.pomodoroWorkMinutes, 'pomodoroWorkMinutes', 1, 180)
+      );
+    }
+    if ('pomodoroBreakMinutes' in patch) {
+      next.pomodoroBreakMinutes = Math.round(
+        assertFiniteNumber(patch.pomodoroBreakMinutes, 'pomodoroBreakMinutes', 1, 60)
+      );
+    }
+    if ('blockDuringPomodoro' in patch) next.blockDuringPomodoro = Boolean(patch.blockDuringPomodoro);
+    if ('hostsBlockingEnabled' in patch) next.hostsBlockingEnabled = Boolean(patch.hostsBlockingEnabled);
+    if ('processBlockingEnabled' in patch) next.processBlockingEnabled = Boolean(patch.processBlockingEnabled);
+    if ('defaultNoisePreset' in patch) {
+      if (!VALID_NOISE_PRESETS.has(patch.defaultNoisePreset as NoisePreset)) {
+        throw new ValidationError('Invalid defaultNoisePreset');
+      }
+      next.defaultNoisePreset = patch.defaultNoisePreset as NoisePreset;
+    }
+    if ('syncServerUrl' in patch) {
+      if (!isSafeSyncUrl(patch.syncServerUrl)) {
+        throw new ValidationError('syncServerUrl must use https:// or http://127.0.0.1 / http://localhost');
+      }
+      next.syncServerUrl = patch.syncServerUrl;
+    }
+    this.state.settings = next;
     this.persist();
     return this.state.settings;
   }

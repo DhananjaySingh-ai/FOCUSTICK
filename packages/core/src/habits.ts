@@ -21,7 +21,11 @@ export function computeNextDueDate(currentIso: string | null, rule: RecurrenceRu
   } else if (rule === 'weekly') {
     next.setDate(next.getDate() + 7);
   } else if (rule === 'monthly') {
+    const origDay = next.getDate();
+    next.setDate(1);
     next.setMonth(next.getMonth() + 1);
+    const daysInTargetMonth = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+    next.setDate(Math.min(origDay, daysInTargetMonth));
   }
   return next.toISOString();
 }
@@ -37,10 +41,11 @@ export function calculateHabitStats(
   habit: HabitItem,
   today: Date = new Date()
 ): { currentStreak: number; longestStreak: number; totalCompletions: number; completionRate30d: number } {
+  const targetPerDay = Math.max(1, Number.isFinite(habit.targetPerDay) ? Math.floor(habit.targetPerDay) : 1);
   const todayKey = formatDateKey(today);
   let totalCompletions = 0;
   for (const count of Object.values(habit.logs)) {
-    if (count >= habit.targetPerDay) totalCompletions += 1;
+    if (count >= targetPerDay) totalCompletions += 1;
   }
 
   // Walk backwards up to 365 days for current streak
@@ -48,7 +53,7 @@ export function calculateHabitStats(
   const cursor = new Date(today);
   for (let i = 0; i < 365; i += 1) {
     const key = formatDateKey(cursor);
-    const done = (habit.logs[key] ?? 0) >= habit.targetPerDay;
+    const done = (habit.logs[key] ?? 0) >= targetPerDay;
     if (!isHabitScheduledForDate(habit, cursor)) {
       cursor.setDate(cursor.getDate() - 1);
       continue;
@@ -69,7 +74,7 @@ export function calculateHabitStats(
   let running = 0;
   let prevTime: number | null = null;
   for (const key of sortedDates) {
-    if ((habit.logs[key] ?? 0) < habit.targetPerDay) continue;
+    if ((habit.logs[key] ?? 0) < targetPerDay) continue;
     const t = new Date(`${key}T00:00:00`).getTime();
     if (prevTime !== null && Math.round((t - prevTime) / 86_400_000) === 1) {
       running += 1;
@@ -88,7 +93,7 @@ export function calculateHabitStats(
     if (isHabitScheduledForDate(habit, rateCursor)) {
       scheduledDays30 += 1;
       const key = formatDateKey(rateCursor);
-      if ((habit.logs[key] ?? 0) >= habit.targetPerDay) completedDays30 += 1;
+      if ((habit.logs[key] ?? 0) >= targetPerDay) completedDays30 += 1;
     }
     rateCursor.setDate(rateCursor.getDate() - 1);
   }

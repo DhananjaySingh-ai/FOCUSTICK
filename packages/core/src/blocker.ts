@@ -56,12 +56,20 @@ export function normalizeTarget(raw: string): string {
 }
 
 export function isWithinSchedule(schedule: ScheduleWindow | undefined, now: Date): boolean {
-  if (!schedule) return false;
+  if (!schedule || !Array.isArray(schedule.days)) return false;
   if (!schedule.days.includes(now.getDay())) return false;
 
+  const startMatch = /^(\d{2}):(\d{2})$/.exec(schedule.startTime ?? '');
+  const endMatch = /^(\d{2}):(\d{2})$/.exec(schedule.endTime ?? '');
+  if (!startMatch || !endMatch) return false;
+
+  const sh = Number(startMatch[1]);
+  const sm = Number(startMatch[2]);
+  const eh = Number(endMatch[1]);
+  const em = Number(endMatch[2]);
+  if (sh > 23 || sm > 59 || eh > 23 || em > 59) return false;
+
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
-  const [sh, sm] = schedule.startTime.split(':').map(Number);
-  const [eh, em] = schedule.endTime.split(':').map(Number);
   const startMinutes = sh * 60 + sm;
   const endMinutes = eh * 60 + em;
 
@@ -70,6 +78,11 @@ export function isWithinSchedule(schedule: ScheduleWindow | undefined, now: Date
   }
   // Overnight window (e.g. 22:00 - 06:00)
   return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+}
+
+export function isValidHostname(raw: string): boolean {
+  const clean = raw.trim().toLowerCase().replace(/^www\./, '');
+  return /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(clean);
 }
 
 export function matchesRuleTarget(rule: BlockRule, target: string, pageText?: string): boolean {
@@ -83,7 +96,7 @@ export function matchesRuleTarget(rule: BlockRule, target: string, pageText?: st
   if (rule.type === 'adult_content') {
     const combined = `${lowerTarget} ${(pageText ?? '').toLowerCase()}`;
     const keywords = rule.targets.length > 0 ? rule.targets : DEFAULT_ADULT_KEYWORDS;
-    return keywords.some((kw) => combined.includes(kw.toLowerCase()));
+    return keywords.some((kw) => kw.trim() && combined.includes(kw.trim().toLowerCase()));
   }
 
   if (rule.type === 'keyword') {
@@ -94,11 +107,10 @@ export function matchesRuleTarget(rule: BlockRule, target: string, pageText?: st
   return rule.targets.some((pattern) => {
     const normPattern = normalizeTarget(pattern);
     if (!normPattern) return false;
-    return (
-      normalizedInput === normPattern ||
-      normalizedInput.endsWith(`.${normPattern}`) ||
-      lowerTarget.includes(normPattern)
-    );
+    if (rule.type === 'app') {
+      return normalizedInput === normPattern;
+    }
+    return normalizedInput === normPattern || normalizedInput.endsWith(`.${normPattern}`);
   });
 }
 
@@ -196,16 +208,25 @@ export function evaluateBlockRules(
 export function isStrictModeLocked(state: StrictModeState, now: Date = new Date()): boolean {
   if (!state.active) return false;
   if (state.lockType === 'timer' && state.lockedUntil) {
-    return new Date(state.lockedUntil).getTime() > now.getTime();
+    const untilMs = new Date(state.lockedUntil).getTime();
+    if (Number.isNaN(untilMs)) return true; // Fail closed on corrupted timestamp
+    return untilMs > now.getTime();
   }
   return true;
 }
 
 export function generateChallengeCode(length = 16): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const safeLen = Math.max(8, Math.min(64, Math.floor(length)));
+  const bytes = new Uint8Array(safeLen);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    throw new Error('Secure random generator (Web Crypto API) is unavailable.');
+  }
   let out = '';
-  for (let i = 0; i < length; i += 1) {
-    out += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < safeLen; i += 1) {
+    out += chars[bytes[i] % chars.length];
   }
   return out;
 }

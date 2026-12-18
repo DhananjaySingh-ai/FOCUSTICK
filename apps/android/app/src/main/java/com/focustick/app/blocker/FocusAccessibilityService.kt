@@ -45,7 +45,7 @@ class FocusAccessibilityService : AccessibilityService() {
                 enforceBlock("Instagram Reels blocked by FocusTick", "Instagram Reels")
                 return
             }
-            if (pkg == "com.facebook.katana" && containsAnyText(root, listOf("Reels"))) {
+            if (pkg == "com.facebook.katana" && containsAnyViewId(root, listOf("reel_viewer", "fb_shorts", "reels_viewer"))) {
                 enforceBlock("Facebook Reels blocked by FocusTick", "Facebook Reels")
                 return
             }
@@ -69,11 +69,16 @@ class FocusAccessibilityService : AccessibilityService() {
         }
 
         // 4. App Blocker (Always, Pomodoro-Only, Daily Limit, Launch Limit)
-        val usageMap = UsageStatsHelper.getTodayUsage(this)
-        for (rule in FocusTickStore.blockRules) {
-            if (!rule.enabled || rule.type != BlockRuleType.APP) continue
-            if (!rule.targets.any { pkg.equals(it, ignoreCase = true) }) continue
+        val matchingAppRules = FocusTickStore.blockRules.filter {
+            it.enabled && it.type == BlockRuleType.APP && it.targets.any { target -> pkg.equals(target, ignoreCase = true) }
+        }
+        if (matchingAppRules.isEmpty()) return
 
+        val needsUsageStats = matchingAppRules.any {
+            it.mode == BlockMode.DAILY_LIMIT || it.mode == BlockMode.LAUNCH_LIMIT
+        }
+        val usageMap = if (needsUsageStats) UsageStatsHelper.getTodayUsage(this) else emptyMap()
+        for (rule in matchingAppRules) {
             val shouldBlock = when (rule.mode) {
                 BlockMode.ALWAYS -> true
                 BlockMode.POMODORO_ONLY -> FocusTickStore.pomodoroActive

@@ -104,8 +104,15 @@ export function parseNaturalTaskInput(rawInput: string, now: Date = new Date()):
   const isoMatch = working.match(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/);
   if (isoMatch) {
     const [y, m, d] = isoMatch[1].split('-').map(Number);
-    resolvedDate = new Date(y, m - 1, d, 9, 0, 0, 0);
-    working = working.replace(isoMatch[0], ' ');
+    const candidate = new Date(y, m - 1, d, 9, 0, 0, 0);
+    if (
+      candidate.getFullYear() === y &&
+      candidate.getMonth() === m - 1 &&
+      candidate.getDate() === d
+    ) {
+      resolvedDate = candidate;
+      working = working.replace(isoMatch[0], ' ');
+    }
   } else if (/(?:^|\s)today(?=\s|$)/i.test(working)) {
     resolvedDate = setTimeOnDate(now, 9, 0);
     working = working.replace(/(?:^|\s)today(?=\s|$)/gi, ' ');
@@ -131,12 +138,15 @@ export function parseNaturalTaskInput(rawInput: string, now: Date = new Date()):
     let hours = Number.parseInt(timeMatch[1], 10);
     const mins = timeMatch[2] ? Number.parseInt(timeMatch[2], 10) : 0;
     const meridiem = timeMatch[3]?.toLowerCase();
-    if (meridiem === 'pm' && hours < 12) hours += 12;
-    if (meridiem === 'am' && hours === 12) hours = 0;
-    if (hours >= 0 && hours <= 23 && mins >= 0 && mins <= 59) {
-      const base = resolvedDate ?? new Date(now);
-      resolvedDate = setTimeOnDate(base, hours, mins);
-      working = working.replace(timeMatch[0], ' ');
+    const valid12h = !meridiem || (hours >= 1 && hours <= 12);
+    if (valid12h) {
+      if (meridiem === 'pm' && hours < 12) hours += 12;
+      if (meridiem === 'am' && hours === 12) hours = 0;
+      if (hours >= 0 && hours <= 23 && mins >= 0 && mins <= 59) {
+        const base = resolvedDate ?? new Date(now);
+        resolvedDate = setTimeOnDate(base, hours, mins);
+        working = working.replace(timeMatch[0], ' ');
+      }
     }
   }
 
@@ -145,7 +155,7 @@ export function parseNaturalTaskInput(rawInput: string, now: Date = new Date()):
   return {
     title: cleanTitle || rawInput.trim(),
     dueAt: resolvedDate ? resolvedDate.toISOString() : null,
-    durationMinutes: Math.max(5, durationMinutes),
+    durationMinutes: Math.max(5, Math.min(1440, Number.isFinite(durationMinutes) ? durationMinutes : 30)),
     priority,
     tags,
     recurrence,

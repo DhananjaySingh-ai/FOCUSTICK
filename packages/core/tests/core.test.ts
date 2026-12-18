@@ -5,7 +5,10 @@ import {
   calculateHabitStats,
   computeNextDueDate,
   evaluateBlockRules,
+  generateChallengeCode,
   isStrictModeLocked,
+  isValidHostname,
+  isWithinSchedule,
   formatDateKey,
   type BlockRule,
   type HabitItem,
@@ -143,5 +146,79 @@ describe('block rule evaluator & strict mode', () => {
     };
     assert.equal(isStrictModeLocked(state, new Date('2026-12-17T17:00:00.000Z')), true);
     assert.equal(isStrictModeLocked(state, new Date('2026-12-17T19:00:00.000Z')), false);
+    assert.equal(
+      isStrictModeLocked({ ...state, lockedUntil: 'invalid-date' }, new Date('2026-12-17T19:00:00.000Z')),
+      true
+    );
+  });
+
+  it('prevents false-positive substring domain blocking and validates hostnames', () => {
+    const now = new Date('2026-12-17T14:00:00');
+    const rules: BlockRule[] = [
+      {
+        id: 'x',
+        name: 'Block X',
+        type: 'website',
+        targets: ['x.com'],
+        mode: 'always',
+        platform: 'all',
+        strictMode: false,
+        enabled: true,
+        createdAt: now.toISOString(),
+      },
+    ];
+    assert.equal(
+      evaluateBlockRules(rules, {
+        now,
+        platform: 'extension',
+        target: 'https://www.netflix.com/watch/1',
+        pomodoroActive: false,
+        usageEntries: [],
+        tasks: [],
+      }).blocked,
+      false
+    );
+    assert.equal(
+      evaluateBlockRules(rules, {
+        now,
+        platform: 'extension',
+        target: 'https://mobile.x.com/home',
+        pomodoroActive: false,
+        usageEntries: [],
+        tasks: [],
+      }).blocked,
+      true
+    );
+    assert.equal(isValidHostname('reddit.com'), true);
+    assert.equal(isValidHostname('evil.com\r\n127.0.0.1 bank.com'), false);
+    assert.equal(isValidHostname('127.0.0.1'), false);
+    assert.equal(isWithinSchedule({ days: [now.getDay()], startTime: '25:00', endTime: '99:00' }, now), false);
+    assert.equal(generateChallengeCode(16).length, 16);
+  });
+
+  it('handles NLP invalid dates, absurd durations, monthly rollover, and targetPerDay=0', () => {
+    const invalid = parseNaturalTaskInput('Appt 2026-02-31 999999h at 13pm');
+    assert.equal(invalid.dueAt, null);
+    assert.equal(invalid.durationMinutes, 1440);
+
+    const feb = computeNextDueDate('2026-01-31T10:00:00.000Z', 'monthly');
+    assert.ok(feb?.startsWith('2026-02-28'));
+
+    const stats = calculateHabitStats(
+      {
+        id: 'h0',
+        name: 'Zero Target',
+        color: '#000',
+        frequency: 'daily',
+        targetDays: [0, 1, 2, 3, 4, 5, 6],
+        targetPerDay: 0,
+        reminderTime: null,
+        logs: {},
+        createdAt: new Date().toISOString(),
+        archived: false,
+      },
+      new Date('2026-12-17T12:00:00')
+    );
+    assert.equal(stats.currentStreak, 0);
   });
 });

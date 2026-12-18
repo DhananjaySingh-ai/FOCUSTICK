@@ -24,7 +24,7 @@ describe('FocusTick server API', () => {
     store.close();
   });
 
-  it('creates NLP tasks, checks in habits, and enforces strict mode locks', async () => {
+  it('creates NLP tasks, checks in habits, manages pomodoro, and enforces strict mode locks', async () => {
     const createRes = await fetch(`${baseUrl}/api/tasks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -41,7 +41,45 @@ describe('FocusTick server API', () => {
     const toggleJson = (await toggleRes.json()) as { nextOccurrence: { id: string } | null };
     assert.ok(toggleJson.nextOccurrence?.id);
 
-    // Enable Strict Mode & try deleting a strict rule
+    // Habit create + check-in
+    const habitRes = await fetch(`${baseUrl}/api/habits`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Meditate', targetPerDay: 2 }),
+    });
+    assert.equal(habitRes.status, 201);
+    const habit = (await habitRes.json()) as { id: string };
+    const checkinRes = await fetch(`${baseUrl}/api/habits/${habit.id}/checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dateKey: '2026-12-18', delta: 1 }),
+    });
+    assert.equal(checkinRes.status, 200);
+    const checked = (await checkinRes.json()) as { logs: Record<string, number> };
+    assert.equal(checked.logs['2026-12-18'], 1);
+
+    // Extension status endpoint
+    const extStatus = await fetch(`${baseUrl}/api/extension/status`);
+    assert.equal(extStatus.status, 200);
+    const extJson = (await extStatus.json()) as { shortsEnabled: boolean };
+    assert.equal(typeof extJson.shortsEnabled, 'boolean');
+
+    // Pomodoro lifecycle
+    const pomStart = await fetch(`${baseUrl}/api/pomodoro/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workMinutes: 25, breakMinutes: 5 }),
+    });
+    assert.equal(pomStart.status, 201);
+    const session = (await pomStart.json()) as { id: string };
+    const pomDone = await fetch(`${baseUrl}/api/pomodoro/${session.id}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ completed: true }),
+    });
+    assert.equal(pomDone.status, 200);
+
+    // Enable Strict Mode & try deleting or weakening a strict rule
     const strictRes = await fetch(`${baseUrl}/api/strict-mode/enable`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -51,12 +89,41 @@ describe('FocusTick server API', () => {
     const strictState = (await strictRes.json()) as { challengeCode: string };
 
     const snap = (await (await fetch(`${baseUrl}/api/snapshot`)).json()) as {
-      blockRules: Array<{ id: string; strictMode: boolean }>;
+      blockRules: Array<{ id: string; strictMode: boolean; targets: string[] }>;
     };
     const strictRule = snap.blockRules.find((r) => r.strictMode)!;
 
     const blockedDelete = await fetch(`${baseUrl}/api/rules/${strictRule.id}`, { method: 'DELETE' });
     assert.equal(blockedDelete.status, 423);
+
+    const blockedWeaken = await fetch(`${baseUrl}/api/rules/${strictRule.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'daily_limit',
+        dailyLimitMinutes: 999,
+        targets: strictRule.targets.map(() => 'dummy.invalid'),
+      }),
+    });
+    assert.equal(blockedWeaken.status, 423);
+
+    // Cannot disable blocker protections in settings while strict locked
+    const blockedSettings = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ processBlockingEnabled: false }),
+    });
+    assert.equal(blockedSettings.status, 400);
+
+    // Failed unlock does not leak challengeCode
+    const badUnlock = await fetch(`${baseUrl}/api/strict-mode/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challengeCode: 'WRONG' }),
+    });
+    assert.equal(badUnlock.status, 423);
+    const badUnlockText = await badUnlock.text();
+    assert.equal(badUnlockText.includes('challengeCode'), false);
 
     // Evaluate Shorts URL
     const evalRes = await fetch(`${baseUrl}/api/blocker/evaluate`, {
@@ -77,5 +144,135 @@ describe('FocusTick server API', () => {
       body: JSON.stringify({ challengeCode: strictState.challengeCode }),
     });
     assert.equal(unlockRes.status, 200);
+  });
+
+  it('rejects cross-origin requests, invalid inputs, CRLF targets, and oversized payloads', async () => {
+    // Evil Origin rejected with 403
+    const evil = await fetch(`${baseUrl}/api/snapshot`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(evil.status, 403);
+
+    // Security headers present
+    const health = await fetch(`${baseUrl}/api/health`);
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(health.headers.get('cache-control'), 'no-store');
+    assert.equal(health.headers.get('access-control-allow-origin'), null);
+
+    // Malformed JSON -> 400
+    const badJson = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{bad',
+    });
+    assert.equal(badJson.status, 400);
+
+    // Non-string title -> 400
+    const badTitle = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 12345 }),
+    });
+    assert.equal(badTitle.status, 400);
+
+    // Unknown listId -> 400
+    const badList = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Orphan', listId: 'missing' }),
+    });
+    assert.equal(badList.status, 400);
+
+    // DELETE nonexistent returns ok: false
+    const delTask = await fetch(`${baseUrl}/api/tasks/nonexistent`, { method: 'DELETE' });
+    assert.equal(delTask.status, 404);
+    assert.equal(((await delTask.json()) as { ok: boolean }).ok, false);
+
+    const delHabit = await fetch(`${baseUrl}/api/habits/nonexistent`, { method: 'DELETE' });
+    assert.equal(delHabit.status, 404);
+    assert.equal(((await delHabit.json()) as { ok: boolean }).ok, false);
+
+    // __proto__ dateKey rejected
+    const h = (await (
+      await fetch(`${baseUrl}/api/habits`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Safe Habit' }),
+      })
+    ).json()) as { id: string };
+    const protoCheck = await fetch(`${baseUrl}/api/habits/${h.id}/checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dateKey: '__proto__', delta: 1 }),
+    });
+    assert.equal(protoCheck.status, 400);
+
+    // CRLF hosts target rejected
+    const crlf = await fetch(`${baseUrl}/api/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Bad Host',
+        type: 'website',
+        targets: ['evil.com\r\n127.0.0.1 bank.com'],
+        mode: 'always',
+        platform: 'all',
+        strictMode: false,
+        enabled: true,
+      }),
+    });
+    assert.equal(crlf.status, 400);
+
+    // Oversized body -> 413
+    const huge = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'A'.repeat(1_200_000) }),
+    });
+    assert.equal(huge.status, 413);
+
+    // Mass assignment & unsafe syncServerUrl rejected/stripped
+    const badUrl = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ syncServerUrl: 'http://evil.example/steal' }),
+    });
+    assert.equal(badUrl.status, 400);
+
+    const extraKey = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ injectedKey: 'nope', pomodoroWorkMinutes: 30 }),
+    });
+    assert.equal(extraKey.status, 200);
+    const settingsJson = (await extraKey.json()) as Record<string, unknown>;
+    assert.equal('injectedKey' in settingsJson, false);
+    assert.equal(settingsJson.pomodoroWorkMinutes, 30);
+
+    // Non-numeric usage seconds rejected
+    const badUsage = await fetch(`${baseUrl}/api/usage/record`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'windows', target: 'app', addSeconds: 'oops' }),
+    });
+    assert.equal(badUsage.status, 400);
+  });
+
+  it('rate-limits repeated failed strict mode unlock attempts', async () => {
+    await fetch(`${baseUrl}/api/strict-mode/enable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lockType: 'challenge' }),
+    });
+    let lastStatus = 0;
+    for (let i = 0; i < 6; i++) {
+      const r = await fetch(`${baseUrl}/api/strict-mode/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeCode: `GUESS${i}` }),
+      });
+      lastStatus = r.status;
+    }
+    assert.equal(lastStatus, 429);
   });
 });

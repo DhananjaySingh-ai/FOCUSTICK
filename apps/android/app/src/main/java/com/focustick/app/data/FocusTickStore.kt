@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Shared local-first store with optional HTTP sync to the FocusTick desktop server.
@@ -13,17 +14,22 @@ import java.util.UUID
 object FocusTickStore {
     private const val PREFS_NAME = "focustick_prefs"
 
-    val tasks = mutableListOf(
-        TaskItem(UUID.randomUUID().toString(), "Review daily goals", priority = 2, dueLabel = "Today"),
-        TaskItem(UUID.randomUUID().toString(), "Deep work study block 45m", priority = 3, dueLabel = "Today")
+    val tasks = CopyOnWriteArrayList(
+        listOf(
+            TaskItem(UUID.randomUUID().toString(), "Review daily goals", priority = 2, dueLabel = "Today"),
+            TaskItem(UUID.randomUUID().toString(), "Deep work study block 45m", priority = 3, dueLabel = "Today")
+        )
     )
 
-    val habits = mutableListOf(
-        HabitItem(UUID.randomUUID().toString(), "Deep Work 60 min", streak = 3, completedToday = false),
-        HabitItem(UUID.randomUUID().toString(), "No Shorts/Reels", streak = 5, completedToday = true)
+    val habits = CopyOnWriteArrayList(
+        listOf(
+            HabitItem(UUID.randomUUID().toString(), "Deep Work 60 min", streak = 3, completedToday = false),
+            HabitItem(UUID.randomUUID().toString(), "No Shorts/Reels", streak = 5, completedToday = true)
+        )
     )
 
-    val blockRules = mutableListOf(
+    val blockRules = CopyOnWriteArrayList(
+        listOf(
         BlockRule(
             id = "shorts",
             name = "Block YouTube Shorts & Instagram/FB Reels",
@@ -51,6 +57,7 @@ object FocusTickStore {
             mode = BlockMode.ALWAYS,
             strictMode = true,
             enabled = true
+        )
         )
     )
 
@@ -85,21 +92,22 @@ object FocusTickStore {
     }
 
     fun syncFromDesktopServer(): Boolean {
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL("$syncServerUrl/api/snapshot").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$syncServerUrl/api/snapshot").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 2500
                 readTimeout = 2500
                 requestMethod = "GET"
             }
             if (conn.responseCode != 200) return false
-            val body = conn.inputStream.bufferedReader().readText()
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(body)
 
             val taskArr: JSONArray = root.optJSONArray("tasks") ?: JSONArray()
-            tasks.clear()
+            val nextTasks = mutableListOf<TaskItem>()
             for (i in 0 until taskArr.length()) {
                 val obj = taskArr.getJSONObject(i)
-                tasks.add(
+                nextTasks.add(
                     TaskItem(
                         id = obj.optString("id"),
                         title = obj.optString("title"),
@@ -111,9 +119,13 @@ object FocusTickStore {
                     )
                 )
             }
+            tasks.clear()
+            tasks.addAll(nextTasks)
             true
         } catch (_: Exception) {
             false
+        } finally {
+            conn?.disconnect()
         }
     }
 }

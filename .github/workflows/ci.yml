@@ -1,0 +1,79 @@
+name: CI — Tests, Typecheck & Security Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-node-and-extension:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
+
+      - name: Validate browser extension JS syntax
+        shell: pwsh
+        run: |
+          node --check apps/extension/background.js
+          node --check apps/extension/content.js
+          node --check apps/extension/popup.js
+          node --check apps/extension/blocked.js
+
+      - name: Build & Typecheck all TypeScript packages
+        run: |
+          npm run build --workspace=packages/core
+          npm run build --workspace=apps/server
+          npm run build --workspace=apps/desktop
+          npm run typecheck
+
+      - name: Run unit, integration & security regression tests
+        run: npm test
+
+      - name: Verify Electron bundle does not statically import node:sqlite
+        shell: pwsh
+        run: |
+          $hits = Select-String -Path "apps/desktop/dist-electron/main.mjs" -Pattern 'import .*node:sqlite'
+          if ($hits) { throw "Found static node:sqlite import in Electron bundle!" }
+
+  verify-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK 35
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Compile Android debug APK & run Lint
+        working-directory: apps/android
+        run: gradle lintDebug assembleDebug --no-daemon

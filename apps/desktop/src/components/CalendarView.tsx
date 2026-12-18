@@ -37,10 +37,12 @@ export function CalendarView({ tasks, onScheduleTask, onToggleTask }: CalendarVi
 
   const monthDays = useMemo(() => {
     const first = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
+    const daysInMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate();
     const startOffset = first.getDay();
+    const cellCount = startOffset + daysInMonth > 35 ? 42 : 35;
     const gridStart = new Date(first);
     gridStart.setDate(first.getDate() - startOffset);
-    return Array.from({ length: 35 }, (_, i) => {
+    return Array.from({ length: cellCount }, (_, i) => {
       const d = new Date(gridStart);
       d.setDate(gridStart.getDate() + i);
       return d;

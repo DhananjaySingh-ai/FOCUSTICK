@@ -68,29 +68,31 @@ export function BlockerView({
       .filter(Boolean);
     if (!name.trim()) return;
 
-    await onCreateRule({
-      name: name.trim(),
-      type,
-      targets,
-      mode,
-      platform,
-      schedule: mode === 'schedule' ? { days: [1, 2, 3, 4, 5], startTime, endTime } : undefined,
-      dailyLimitMinutes: mode === 'daily_limit' ? dailyLimitMinutes : undefined,
-      launchLimitCount: mode === 'launch_limit' ? launchLimitCount : undefined,
-      goalConfig:
-        mode === 'goal_based'
-          ? {
-              requiredTasksCompleted: reqTasks,
-              requiredProductiveMinutes: reqProdMin,
-              rewardMinutes: rewardMin,
-              productiveTargets: ['code', 'cursor', 'obsidian', 'notion'],
-            }
-          : undefined,
-      strictMode: ruleStrict,
-      enabled: true,
+    await wrapAction(async () => {
+      await onCreateRule({
+        name: name.trim(),
+        type,
+        targets,
+        mode,
+        platform,
+        schedule: mode === 'schedule' ? { days: [1, 2, 3, 4, 5], startTime, endTime } : undefined,
+        dailyLimitMinutes: mode === 'daily_limit' ? dailyLimitMinutes : undefined,
+        launchLimitCount: mode === 'launch_limit' ? launchLimitCount : undefined,
+        goalConfig:
+          mode === 'goal_based'
+            ? {
+                requiredTasksCompleted: reqTasks,
+                requiredProductiveMinutes: reqProdMin,
+                rewardMinutes: rewardMin,
+                productiveTargets: ['code', 'cursor', 'obsidian', 'notion'],
+              }
+            : undefined,
+        strictMode: ruleStrict,
+        enabled: true,
+      });
+      setName('');
+      setTargetsText('');
     });
-    setName('');
-    setTargetsText('');
   }
 
   async function refreshProcesses() {
@@ -165,7 +167,11 @@ export function BlockerView({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {strictMode.lockType === 'timer' ? (
                 <div style={{ fontSize: '0.86rem', color: 'var(--muted)' }}>
-                  Locked until {new Date(strictMode.lockedUntil!).toLocaleString()}. Strict rules and app quit are locked.
+                  Locked until{' '}
+                  {strictMode.lockedUntil && !Number.isNaN(new Date(strictMode.lockedUntil).getTime())
+                    ? new Date(strictMode.lockedUntil).toLocaleString()
+                    : 'unlock time'}
+                  . Strict rules and app quit are locked.
                 </div>
               ) : (
                 <>

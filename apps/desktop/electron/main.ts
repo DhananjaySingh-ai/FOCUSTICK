@@ -19,15 +19,27 @@ function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
-    minWidth: 1024,
-    minHeight: 700,
+    minWidth: 900,
+    minHeight: 640,
     backgroundColor: '#0b1020',
     title: 'FocusTick — Tasks, Habits, Calendar & Blocker',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    const allowed =
+      targetUrl.startsWith('file://') ||
+      (Boolean(devUrl) && targetUrl.startsWith(devUrl!));
+    if (!allowed) {
+      event.preventDefault();
+    }
   });
 
   mainWindow.on('close', (event) => {
@@ -55,6 +67,15 @@ app.whenReady().then(() => {
   const dbPath = path.join(os.homedir(), '.focustick', 'focustick.sqlite');
   store = new FocusTickStore(dbPath);
   httpServer = createFocusTickServer(store);
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`[FocusTick Electron] HTTP server error (${err.code ?? 'UNKNOWN'}):`, err.message);
+    if (err.code === 'EADDRINUSE') {
+      new Notification({
+        title: 'FocusTick Sync Port In Use',
+        body: `Port ${PORT} is already in use. Close other FocusTick instances to enable local sync.`,
+      }).show();
+    }
+  });
   httpServer.listen(PORT, '127.0.0.1', () => {
     console.log(`Embedded FocusTick API listening on http://127.0.0.1:${PORT}`);
   });
@@ -65,22 +86,33 @@ app.whenReady().then(() => {
       body: reason,
     }).show();
   });
-  blockerService.start(3000);
+  blockerService.start(5000);
 
   ipcMain.handle('focustick:list-processes', async () => {
     return blockerService ? blockerService.listWindowedProcesses() : [];
   });
 
-  ipcMain.handle('focustick:sync-hosts', async (_event, enabled: boolean) => {
+  ipcMain.handle('focustick:sync-hosts', async (_event, enabled: unknown) => {
     if (!store) return { ok: false, message: 'Store not initialized' };
+    if (typeof enabled !== 'boolean') return { ok: false, message: 'Invalid enabled flag' };
     const snap = store.getSnapshot();
+    if (!enabled && isStrictModeLocked(snap.strictMode, new Date())) {
+      return {
+        ok: false,
+        message: 'Strict Mode is active: cannot disable or clear Windows hosts blocking until unlocked.',
+      };
+    }
     store.updateSettings({ hostsBlockingEnabled: enabled });
     return syncWindowsHostsFile(snap.blockRules, enabled);
   });
 
-  ipcMain.handle('focustick:notify', async (_event, payload: { title: string; body: string; bringToFront?: boolean }) => {
-    new Notification({ title: payload.title, body: payload.body }).show();
-    if (payload.bringToFront && mainWindow) {
+  ipcMain.handle('focustick:notify', async (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') return false;
+    const p = payload as { title?: unknown; body?: unknown; bringToFront?: unknown };
+    const title = typeof p.title === 'string' ? p.title.slice(0, 120) : 'FocusTick';
+    const body = typeof p.body === 'string' ? p.body.slice(0, 400) : '';
+    new Notification({ title, body }).show();
+    if (p.bringToFront === true && mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
     }

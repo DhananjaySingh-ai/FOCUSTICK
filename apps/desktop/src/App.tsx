@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Calendar,
@@ -45,9 +45,21 @@ export default function App() {
   // Alarm overlay state
   const [activeAlarm, setActiveAlarm] = useState<{
     mode: 'constant_reminder' | 'strict_alarm';
+    isTest?: boolean;
     task?: TaskItem;
   } | null>(null);
   const [triggeredReminders, setTriggeredReminders] = useState<Record<string, boolean>>({});
+  const completingPomodoroId = useRef<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const safeRun = useCallback(async (fn: () => Promise<void>) => {
+    try {
+      setActionError(null);
+      await fn();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Action failed');
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -67,19 +79,36 @@ export default function App() {
 
   const activePomodoro = snapshot?.pomodoroSessions.find((s) => s.endedAt === null) ?? null;
 
+  useEffect(() => {
+    return () => {
+      soundEngine.stopAlarmLoop();
+      soundEngine.stopWhiteNoise();
+    };
+  }, []);
+
   // Pomodoro countdown ticker
   useEffect(() => {
-    if (!activePomodoro) return;
+    if (!activePomodoro) {
+      completingPomodoroId.current = null;
+      return;
+    }
     const id = window.setInterval(() => {
       const started = new Date(activePomodoro.startedAt).getTime();
       const total = activePomodoro.workMinutes * 60;
       const elapsed = Math.floor((Date.now() - started) / 1000);
       const remaining = Math.max(0, total - elapsed);
       setSecondsLeft(remaining);
-      if (remaining === 0) {
+      if (remaining === 0 && completingPomodoroId.current !== activePomodoro.id) {
+        completingPomodoroId.current = activePomodoro.id;
         soundEngine.stopWhiteNoise();
         soundEngine.playBeep();
-        void api.completePomodoro(activePomodoro.id, true).then(() => refresh());
+        void api
+          .completePomodoro(activePomodoro.id, true)
+          .then(() => refresh())
+          .catch((err) => {
+            completingPomodoroId.current = null;
+            setActionError(err instanceof Error ? err.message : 'Failed to complete Pomodoro');
+          });
         void window.focusTickDesktop?.notify({
           title: 'Focus Session Complete!',
           body: activePomodoro.taskTitle ?? 'Great deep work session.',
@@ -234,9 +263,11 @@ export default function App() {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!newListName.trim()) return;
-            await api.createList({ name: newListName.trim() });
-            setNewListName('');
-            await refresh();
+            await safeRun(async () => {
+              await api.createList({ name: newListName.trim() });
+              setNewListName('');
+              await refresh();
+            });
           }}
           style={{ display: 'flex', gap: 6, marginTop: 4 }}
         >
@@ -275,6 +306,26 @@ export default function App() {
         </header>
 
         <main className="content-scroll">
+          {(loadError || actionError) && (
+            <div
+              className="card"
+              style={{
+                borderColor: 'var(--danger)',
+                color: '#fecaca',
+                marginBottom: 14,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>{actionError ?? loadError}</span>
+              {actionError && (
+                <button type="button" className="btn" onClick={() => setActionError(null)}>
+                  Dismiss
+                </button>
+              )}
+            </div>
+          )}
           {tab === 'tasks' && (
             <TasksView
               tasks={snapshot.tasks}
@@ -416,7 +467,7 @@ export default function App() {
                 await refresh();
               }}
               onTestStrictAlarm={() => {
-                setActiveAlarm({ mode: 'strict_alarm' });
+                setActiveAlarm({ mode: 'strict_alarm', isTest: true });
                 soundEngine.startAlarmLoop();
               }}
             />
@@ -442,8 +493,11 @@ export default function App() {
           }}
           onDismiss={() => {
             soundEngine.stopAlarmLoop();
-            if (activeAlarm.mode === 'strict_alarm') {
-              void api.updateStrictAlarm({ lastDismissedDate: formatDateKey(new Date()) }).then(() => refresh());
+            if (activeAlarm.mode === 'strict_alarm' && !activeAlarm.isTest) {
+              void safeRun(async () => {
+                await api.updateStrictAlarm({ lastDismissedDate: formatDateKey(new Date()) });
+                await refresh();
+              });
             }
             setActiveAlarm(null);
           }}
