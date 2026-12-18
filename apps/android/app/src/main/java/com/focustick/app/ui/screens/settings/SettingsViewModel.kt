@@ -31,6 +31,10 @@ class SettingsViewModel(private val settingsDataStore: SettingsDataStore) : View
         viewModelScope.launch { settingsDataStore.setPomodoroDurations(workMinutes, breakMinutes) }
     }
 
+    fun replayOnboarding() {
+        viewModelScope.launch { settingsDataStore.setOnboardingCompleted(false) }
+    }
+
     companion object {
         fun factory(settingsDataStore: SettingsDataStore): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

@@ -2,6 +2,8 @@ package com.focustick.app.ui.screens.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -28,8 +31,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.focustick.app.R
 import com.focustick.app.domain.ThemeMode
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onShowDisclosure: () -> Unit = {}
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var urlInput by remember(settings.syncServerUrl) { mutableStateOf(settings.syncServerUrl) }
 
@@ -48,7 +55,10 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     listOf(
                         ThemeMode.SYSTEM to R.string.settings_theme_system,
                         ThemeMode.LIGHT to R.string.settings_theme_light,
@@ -81,6 +91,33 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text(stringResource(R.string.settings_pomodoro_presets), style = MaterialTheme.typography.titleMedium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(15 to 5, 25 to 5, 45 to 15).forEach { (work, brk) ->
+                        FilterChip(
+                            selected = settings.pomodoroWorkMinutes == work && settings.pomodoroBreakMinutes == brk,
+                            onClick = { viewModel.setPomodoroDurations(work, brk) },
+                            label = { Text("${work}/${brk} min") }
+                        )
+                    }
+                }
+                Text(
+                    text = "${stringResource(R.string.settings_pomodoro_work)}: ${settings.pomodoroWorkMinutes}  •  " +
+                        "${stringResource(R.string.settings_pomodoro_break)}: ${settings.pomodoroBreakMinutes}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(stringResource(R.string.settings_sync_url), style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = urlInput,
@@ -95,6 +132,27 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 )
                 Button(onClick = { viewModel.setSyncServerUrl(urlInput) }) {
                     Text(stringResource(R.string.action_save))
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onShowDisclosure
+                ) {
+                    Text(stringResource(R.string.settings_privacy_disclosure))
+                }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { viewModel.replayOnboarding() }
+                ) {
+                    Text(stringResource(R.string.settings_replay_onboarding))
                 }
             }
         }

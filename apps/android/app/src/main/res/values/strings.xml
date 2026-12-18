@@ -42,6 +42,19 @@
     <string name="tasks_notes_hint">Notes</string>
     <string name="tasks_subtask_hint">Add subtask</string>
     <string name="overlay_start_focus">Start Focus Session</string>
+    <string name="blocker_usage_chart">Today\'s Usage</string>
+    <string name="action_skip">Skip</string>
+    <string name="action_next">Next</string>
+    <string name="onboard_title_1">Capture Tasks Fast</string>
+    <string name="onboard_body_1">Organize Today, Upcoming, and Done with natural-language input like \"Study math !high tomorrow\".</string>
+    <string name="onboard_title_2">Deep Work Focus Timer</string>
+    <string name="onboard_body_2">Run Pomodoro sessions in the background with ongoing notifications and Strict Alarms.</string>
+    <string name="onboard_title_3">Distraction Shield</string>
+    <string name="onboard_body_3">Block distracting apps, YouTube Shorts, Reels, and domains locally — your data stays on your device.</string>
+    <string name="onboard_get_started">Get Started</string>
+    <string name="disclosure_title">Prominent Privacy Disclosure</string>
+    <string name="disclosure_body">To block distracting apps, Shorts/Reels, and configured websites, FocusTick optionally uses Android Accessibility Service, Usage Access, and Device Admin. Window view IDs, browser address bars, and app usage counts are processed solely on your device and are never uploaded to external servers.</string>
+    <string name="disclosure_accept">I Understand &amp; Continue</string>
     <string name="sync_idle">Local mode</string>
     <string name="sync_ok">Synced</string>
     <string name="sync_offline">Desktop offline</string>
@@ -74,6 +87,7 @@
     <!-- Blocker -->
     <string name="blocker_title">Blocker</string>
     <string name="blocker_permissions_title">Android Permissions</string>
+    <string name="blocker_accessibility_enabled">Accessibility Service Enabled</string>
     <string name="blocker_accessibility_btn">Enable Accessibility Service</string>
     <string name="blocker_usage_granted">Usage Access Granted</string>
     <string name="blocker_usage_btn">Grant Usage Access</string>
@@ -96,6 +110,10 @@
     <string name="settings_sync_hint">For a real phone over USB, run: adb reverse tcp:47821 tcp:47821 and use http://127.0.0.1:47821</string>
     <string name="settings_pomodoro_work">Focus duration (minutes)</string>
     <string name="settings_pomodoro_break">Break duration (minutes)</string>
+    <string name="settings_pomodoro_presets">Pomodoro Presets</string>
+    <string name="settings_about_title">Privacy &amp; Onboarding</string>
+    <string name="settings_privacy_disclosure">View Privacy Disclosure</string>
+    <string name="settings_replay_onboarding">Replay Onboarding</string>
 
     <!-- Overlay & Alarm -->
     <string name="overlay_title">FocusTick Guard</string>
